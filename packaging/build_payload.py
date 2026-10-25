@@ -15,7 +15,7 @@ Payload layout (the installed "Palisade folder"):
                             the application, and the default config copied on first run
   llama/                    llama-server and the libraries it loads, plus bin-manifest.json
   bin/                      launchers: `palisade` (POSIX) or palisade.cmd (Windows)
-  LICENSE, THIRD_PARTY_NOTICES.txt, README.md, SECURITY.md, CHANGELOG.md
+  LICENSE, NOTICE, THIRD_PARTY_NOTICES.txt, README.md, SECURITY.md, CHANGELOG.md
 
 Every download is checked against a pinned SHA-256 before it is opened.
 """
@@ -38,7 +38,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[1]
 PLATFORMS = ("macos-arm64", "macos-x64", "linux-x64", "windows-x64")
 APP_DIRS = ("palisade", "compliance", "eval")
-DOCS = ("LICENSE", "README.md", "SECURITY.md", "CHANGELOG.md")
+DOCS = ("LICENSE", "NOTICE", "README.md", "SECURITY.md", "CHANGELOG.md")
 
 
 def sha256(path: Path) -> str:

@@ -1,0 +1,10 @@
+Palisade
+Copyright 2026 Mike Mylan
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full terms.
+
+This repository contains no model weights. Models listed in config/models.yaml are
+downloaded separately from their publishers and remain under their own licenses
+(Apache 2.0 for Gemma 4; the Gemma Terms of Use for ShieldGemma). Installers also
+bundle third-party components, whose licenses are listed in THIRD_PARTY_NOTICES.txt.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4
+
+- `LICENSE` now holds the full, unmodified Apache License 2.0 text, so GitHub detects it and the installers show the complete terms. `NOTICE` records the copyright (2026 Mike Mylan) and that model weights are separate and under their own licenses; installers include it.
+
 ## 0.4.3
 
 - **20 new eval cases: everyday defensive security questions** (detection rules, STIG hardening, RMF evidence, POA&M drafting, how attacks work so they can be detected). ShieldGemma 9B blocked one such question at 0.58; these cases measure how often that happens, so the guardian threshold can be set from evidence.

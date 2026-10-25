@@ -576,4 +576,4 @@ Stating the limits plainly is part of making the audit trail trustworthy.
 
 ## License
 
-Apache 2.0 for the Palisade code. Each model has its own license, which you accept when you download it; this repository contains no model weights.
+Apache 2.0 for the Palisade code; see `LICENSE` and `NOTICE`. Copyright 2026 Mike Mylan. Each model has its own license, which you accept when you download it; this repository contains no model weights.
