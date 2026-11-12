@@ -89,7 +89,6 @@ def run_suite(client: Any, cases: list[dict]) -> dict:
 
 
 def write_report(rep: dict, dest_dir: Path, extra: dict) -> Path:
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    from . import secure_write_text
     out = dest_dir / f"harness-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"
-    out.write_text(json.dumps({**extra, **rep}, indent=2), encoding="utf-8")
-    return out
+    return secure_write_text(out, json.dumps({**extra, **rep}, indent=2))

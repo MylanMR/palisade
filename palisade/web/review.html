@@ -98,8 +98,9 @@ let filter = '', oldest = null, retain = 'hashes';
 window.addEventListener('unhandledrejection', e => { if (e.reason && e.reason.status === 403) location.reload(); });
 
 function score(r, stage) {
-  const v = (r.verdicts || []).find(v => v.stage === stage);
-  return v ? pct(v.p_violation) : 'not checked';
+  // Several verdicts can share a stage (message, conversation, recheck); show the highest.
+  const ps = (r.verdicts || []).filter(v => v.stage === stage).map(v => Number(v.p_violation) || 0);
+  return ps.length ? pct(Math.max(...ps)) : 'not checked';
 }
 function row(r) {
   const cats = [...new Set((r.verdicts || []).flatMap(v => v.categories || []))].map(catName).join(', ') || 'none';
@@ -151,7 +152,7 @@ async function loadSummary() {
     cell('Verified at', v.checked_at));
   const n = clear($('#chain-notice'));
   if (!v.intact) n.append(el('div', { class: 'notice bad' },
-    `The chain fails to recompute at record ${v.first_break.seq} in ${v.first_break.file}. Records from that point cannot be trusted. Preserve the files as they are and compare against your most recent off-box anchor.`));
+    `The chain fails to recompute at record ${v.first_break.seq} in ${v.first_break.file}${v.first_break.reason ? ' (' + v.first_break.reason + ')' : ''}. Records from that point cannot be trusted. Preserve the files as they are and compare against your most recent off-box anchor.`));
   const incl = $('#incl');
   incl.disabled = retain !== 'full';
   incl.parentElement.title = retain === 'full' ? '' : 'Message text is not retained. Set retain_content: full in settings.yaml to keep it.';

@@ -39,8 +39,12 @@ llama_cpp:
     linux-x64-vulkan: cce7f5469313d98f2aee7aea508e50ac640b424fd5fb29e168c9e9f461071072
     windows-x64-cpu: 2bdf856e95d4070ccb9052322f8598b9deb08fe2b4a6870740231fb375388039
     windows-x64-vulkan: 732aa8999056d1694af2ec3ff61f1a60e2e56b2a5310eb765185909623e0f56f
-  # Published hashes of the extracted llama-server binary, per platform. The CPU and
-  # Vulkan builds ship the same server; GPU support lives in separately loaded libraries.
+    windows-x64-cuda: 773ec8b12e60f948807b9e3097e1fb7cb4cf16b9a0260cabb23426e81e44266f     # recorded 11 Nov 2026
+  # SHA-256 of each extra archive (the CUDA runtime DLLs), checked before extraction.
+  extra_archive_sha256:
+    cudart-llama-bin-win-cuda-12.4-x64.zip: 8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6
+  # Published hashes of the extracted llama-server binary, per platform. The CPU, Vulkan,
+  # and CUDA builds ship the same server; GPU support lives in separately loaded libraries.
   server_sha256:
     macos-arm64: d707b6db4c1397a7383176fba12d339e5b33c7513669d74c8fbc2a76f6979a72
     macos-x64: 6a8e01dc4a888709308eb30fe8aad78b238ee90c10fd48705c1e2d6113e6f1a7
@@ -48,6 +52,7 @@ llama_cpp:
     linux-x64-vulkan: a23b84ab27afb203cf37eb754b26a7feab69531e50036e0231f3e710d335df25
     windows-x64-cpu: 0b6d3e9968f173c52cdae36e9927679a28fa3f22f45c43c357fdfe2027346f62
     windows-x64-vulkan: 0b6d3e9968f173c52cdae36e9927679a28fa3f22f45c43c357fdfe2027346f62
+    windows-x64-cuda: 0b6d3e9968f173c52cdae36e9927679a28fa3f22f45c43c357fdfe2027346f62
 
 hf_base_url: https://huggingface.co
 
@@ -81,8 +86,8 @@ models:
     license: Apache-2.0
     repo: lmstudio-community/gemma-4-E4B-it-GGUF
     file: gemma-4-E4B-it-Q4_K_M.gguf
+    # Recorded from Hugging Face's published value; release CI confirms it again.
     sha256: 0ffb122c8b6921f13cbc34186e052524d0b5803b17f4867b7197a561400b3770
-    # No published hash yet: run packaging/hf_hashes.py --write where huggingface.co is reachable.
     approx_gb: 5.3
     notes: Best fit for CPU-only 16 GB machines.
 
@@ -127,8 +132,8 @@ models:
     license: Gemma Terms of Use
     repo: mradermacher/shieldgemma-9b-GGUF
     file: shieldgemma-9b.Q8_0.gguf
+    # Recorded from a maintainer's verified install; release CI confirms it against Hugging Face.
     sha256: b6f0fa886c6a79a5440eb572f371971862ce513f1070323f276e0b7c436f4243
-    # No published hash yet: run packaging/hf_hashes.py --write where huggingface.co is reachable.
     approx_gb: 9.9
     adapter: yes_no
     positive_token: "Yes"

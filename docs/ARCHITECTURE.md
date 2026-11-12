@@ -14,7 +14,7 @@ Palisade is one Python process that supervises two model servers and exposes an 
 | Guardian | `palisade/guardian.py` | Score prompts and responses against the policy via logprobs. |
 | Audit | `palisade/audit.py` | Append-only, hash-chained decision log with verification. |
 | Server | `palisade/server.py` | Token auth, request lifecycle, UI, and API. |
-| CLI | `palisade/__main__.py` | `install`, `run`, `doctor`, `verify`, `eval`. |
+| CLI | `palisade/__main__.py` | `install`, `setup`, `run`, `open`, `doctor`, `eval`, `harness`, `benchmark`, `audit`, `import`, `publish-hashes`. |
 
 The assistant and the guardian each run as a separate `llama-server` instance from the same pinned `llama.cpp` build. On macOS and Linux each listens on a Unix socket in a folder only Palisade's account can open; on Windows each listens on `127.0.0.1`. Either way each requires a per-launch key, so only Palisade can call them. Keeping them in separate processes means either model can be swapped or resized without touching the other, and the guardian's behavior is independent of anything done to the assistant.
 
@@ -31,7 +31,7 @@ The assistant and the guardian each run as a separate `llama-server` instance fr
 
 ## The audit chain
 
-Each record's `hash` is `SHA-256(prev_hash + canonical_json(record_without_hash))`. Canonical JSON means sorted keys and no whitespace variance, so the hash is reproducible. The first record's `prev_hash` is 64 zeros. Records rotate to a new file by size, and the chain spans files because a new file's first record still points at the prior file's last hash.
+Each record's `hash` is `SHA-256(prev_hash + canonical_json(record_without_hash))`. Each record is flushed to disk before the answer is returned, and one process at a time may append: a second writer on the same folder is refused, because two writers would fork the chain. Canonical JSON means sorted keys and no whitespace variance, so the hash is reproducible. The first record's `prev_hash` is 64 zeros. Records rotate to a new file by size, and the chain spans files because a new file's first record still points at the prior file's last hash.
 
 This gives tamper-evidence, not tamper-proofing. An attacker who can write to the log can recompute the whole chain from the point of edit forward. What the chain guarantees is that any edit, deletion, or reordering is detectable unless every subsequent record is also rewritten, and it makes casual or partial tampering obvious. For stronger guarantees, periodically copy the head hash to append-only or external storage (a WORM share, a timestamping service, or a printed log); `palisade verify` prints the head hash for exactly this purpose.
 

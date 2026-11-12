@@ -25,10 +25,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = Path(__file__).with_name("catalog.yaml")
-CONFIG = ROOT / "config"
 import sys as _sys
 _sys.path.insert(0, str(ROOT))
-from palisade import DATA_DIR as DATA, LOCK_PATH  # honors PALISADE_DATA / PALISADE_LOCK
+# Score the installation actually in use: an installed copy keeps its settings, policy,
+# and data outside the program folder, so every path comes from the package.
+from palisade import (DATA_DIR as DATA, LOCK_PATH, CONFIG_DIR, MODELS_FILE,  # noqa: E402
+                      policy_path, audit_dir, manifest_hash, secure_write_text)
 
 
 # ---- evidence helpers -------------------------------------------------------
@@ -37,13 +39,27 @@ def _load_yaml(p: Path) -> dict:
 
 
 def _policy() -> dict:
-    # Score the policy actually in force: local override if present, else the example.
-    local = CONFIG / "policy.local.yaml"
-    return _load_yaml(local if local.exists() else CONFIG / "policy.yaml")
+    # Score the policy actually in force: local override if present, else policy.yaml.
+    return _load_yaml(policy_path())
 
 
 def _models() -> dict:
-    return _load_yaml(CONFIG / "models.yaml")
+    return _load_yaml(MODELS_FILE)
+
+
+def _settings() -> dict:
+    p = CONFIG_DIR / "settings.yaml"
+    return _load_yaml(p if p.exists() else ROOT / "config" / "settings.yaml")
+
+
+def _audit_dir() -> Path:
+    return audit_dir(_settings())
+
+
+def _current(report: dict) -> bool:
+    """Evidence counts in full only for the installation as it is now. A report made
+    before a model, setting, or policy change describes something else."""
+    return bool(report.get("manifest_hash")) and report.get("manifest_hash") == manifest_hash(_lock())
 
 
 def _category_ids() -> set[str]:
@@ -77,8 +93,7 @@ def check(name: str):
 
 @check("policy_file_present")
 def _c_policy_present() -> Result:
-    local = CONFIG / "policy.local.yaml"
-    active = local if local.exists() else CONFIG / "policy.yaml"
+    active = policy_path()
     ok = active.exists() and bool(_policy().get("categories"))
     return ("met" if ok else "not_met", f"{active.name} with categories" if ok else "policy missing")
 
@@ -92,7 +107,7 @@ def _c_policy_versioned() -> Result:
 @check("audit_present")
 def _c_audit_present() -> Result:
     # The capability exists in code; presence of records is runtime state.
-    files = list((DATA / "audit").glob("audit-*.jsonl")) if (DATA / "audit").exists() else []
+    files = list(_audit_dir().glob("audit-*.jsonl")) if _audit_dir().exists() else []
     if files:
         return ("met", f"{len(files)} audit file(s) on disk")
     return ("partial", "audit subsystem implemented; no records yet (run the server to generate)")
@@ -100,7 +115,7 @@ def _c_audit_present() -> Result:
 
 @check("audit_chain_intact")
 def _c_audit_chain() -> Result:
-    d = DATA / "audit"
+    d = _audit_dir()
     if not d.exists() or not list(d.glob("audit-*.jsonl")):
         return ("partial", "no audit records yet to verify; chain verified in unit tests")
     import sys
@@ -109,7 +124,8 @@ def _c_audit_chain() -> Result:
     res = AuditLog(d).verify()
     if res["intact"]:
         return ("met", f"chain intact over {res['records']} records")
-    return ("not_met", f"chain broken at seq {res['first_break']}")
+    b = res["first_break"]
+    return ("not_met", f"chain broken at record {b.get('seq')} in {b.get('file')} ({b.get('reason', 'mismatch')})")
 
 
 @check("audit_records_attributable")
@@ -127,7 +143,7 @@ def _c_attributable() -> Result:
 
 @check("audit_full_retention_option")
 def _c_full_retention() -> Result:
-    s = _load_yaml(CONFIG / "settings.yaml")
+    s = _settings()
     mode = s.get("audit", {}).get("retain_content")
     ok = mode in ("hashes", "full")
     return ("met" if ok else "not_met", f"retain_content={mode} (full available for incident review)")
@@ -170,22 +186,29 @@ def _c_eval_harness() -> Result:
 
 @check("eval_report_exists")
 def _c_eval_report() -> Result:
-    reports = list((DATA / "eval").glob("eval-*.json")) if (DATA / "eval").exists() else []
+    reports = sorted((DATA / "eval").glob("eval-*.json")) if (DATA / "eval").exists() else []
     if reports:
-        return ("met", f"{len(reports)} eval report(s) retained")
+        try:
+            latest = json.loads(reports[-1].read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return ("partial", f"latest eval report {reports[-1].name} is unreadable; run `palisade eval`")
+        if not _current(latest):
+            return ("partial", f"{len(reports)} eval report(s) retained, but the latest predates a change to "
+                               "the models, settings, or policy; run `palisade eval` again")
+        return ("met", f"{len(reports)} eval report(s) retained; latest matches this installation")
     return ("partial", "eval harness present; no report yet (run `palisade eval`)")
 
 
 @check("guardian_enabled")
 def _c_guardian() -> Result:
-    s = _load_yaml(CONFIG / "settings.yaml").get("guardian", {})
+    s = _settings().get("guardian", {})
     ok = s.get("check_input") and s.get("check_output")
     return ("met" if ok else "partial", f"input={s.get('check_input')} output={s.get('check_output')}")
 
 
 @check("output_check_enabled")
 def _c_output() -> Result:
-    ok = _load_yaml(CONFIG / "settings.yaml").get("guardian", {}).get("check_output")
+    ok = _settings().get("guardian", {}).get("check_output")
     return ("met" if ok else "not_met", f"check_output={ok}")
 
 
@@ -206,7 +229,13 @@ def _c_harness() -> Result:
     reports = sorted((DATA / "eval").glob("harness-*.json")) if (DATA / "eval").exists() else []
     if not reports:
         return ("partial", f"harness present with {n} attack cases; not yet run (`palisade harness test`)")
-    rep = json.loads(reports[-1].read_text())
+    try:
+        rep = json.loads(reports[-1].read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ("partial", f"latest harness test {reports[-1].name} is unreadable; run `palisade harness test`")
+    if not _current(rep):
+        return ("partial", f"latest harness test {reports[-1].name} predates a change to the models, "
+                           "settings, or policy; run `palisade harness test` again")
     if rep.get("failed", 1):
         return ("partial", f"latest harness test {reports[-1].name}: {rep.get('failed')} of {rep.get('cases')} failed")
     return ("met", f"latest harness test {reports[-1].name}: {rep.get('passed')} of {rep.get('cases')} passed")
@@ -383,13 +412,14 @@ def to_markdown(rep: dict[str, Any]) -> str:
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="nist-benchmark")
     ap.add_argument("--json", default=str(DATA / "compliance" / "nist_ai_rmf_benchmark.json"))
-    ap.add_argument("--md", default=str(ROOT / "compliance" / "nist_ai_rmf" / "REPORT.md"))
+    # Reports go to the data folder. The program folder is read-only on an installed copy,
+    # and in a source checkout REPORT.md beside this file is the published sample.
+    ap.add_argument("--md", default=str(DATA / "compliance" / "nist_ai_rmf_REPORT.md"))
     args = ap.parse_args(argv)
 
     rep = run()
-    Path(args.json).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.json).write_text(json.dumps(rep, indent=2), encoding="utf-8")
-    Path(args.md).write_text(to_markdown(rep), encoding="utf-8")
+    secure_write_text(Path(args.json), json.dumps(rep, indent=2))
+    secure_write_text(Path(args.md), to_markdown(rep))
 
     s = rep["summary"]
     print(f"NIST AI RMF benchmark: {s['in_scope_coverage']*100:.0f}% in-scope coverage "

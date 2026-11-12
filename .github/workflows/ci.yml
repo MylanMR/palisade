@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.9", "3.11", "3.12"]
+        python: ["3.9", "3.11", "3.12", "3.13"]
     steps:
       # Actions are pinned to full commit SHAs; a tag can be moved by its publisher, a SHA cannot.
       # Dependabot (.github/dependabot.yml) proposes updates when new releases appear.

@@ -19,9 +19,9 @@ Why a dense assistant rather than a mixture-of-experts model: a LoRA adapter on 
 
 ## The VERIFY step
 
-`config/models.yaml` ships each model's `repo` field as `VERIFY/<name>`. This is intentional. The base weights come from the labs above, but the GGUF quantizations Palisade downloads are community conversions, and the Hugging Face repo that hosts a given quantization changes between quantizer releases. Rather than hardcode a repo that may move or be replaced, the manifest forces one deliberate check.
+The four models the tiers use by default (Gemma 4 E4B, Gemma 4 12B, ShieldGemma 2B, ShieldGemma 9B) name a real Hugging Face repository in `config/models.yaml` and carry a published `sha256:` line, so they install with no further step. The two optional models, Olmo 3 7B and Granite Guardian 3.3 8B, still ship their `repo` field as `VERIFY/<name>`, and Palisade refuses to download them until you replace it. That is intentional. The base weights come from the labs above, but the GGUF quantizations are community conversions, and the repository that hosts a given quantization changes between quantizer releases. Rather than hardcode a repository nobody has checked, the manifest forces one deliberate check.
 
-Before first install, for each model:
+Before installing an optional model:
 
 1. Find the current GGUF repo on Hugging Face for that model and quantization (for example a `Q4_K_M` build of Gemma 4 12B).
 2. Confirm the uploader is one you trust and the file name matches the `file` field, or update the `file` field to match.
@@ -43,7 +43,7 @@ ShieldGemma and Granite Guardian use different prompt templates. ShieldGemma exp
 
 ## Running two guardians
 
-The standard tier defines an optional `secondary_guardian`. The recommended pattern for high-severity categories (weapons, child safety, cyber-offense) is to treat a hit from either guardian as a block, because the two models have complementary blind spots: one catches prompt-injection patterns the other misses, and the other over-blocks some benign traffic that the first passes. For routine categories, a single guardian keeps latency down. This ensemble behavior is a policy choice; wiring a second guardian into the request path is a small extension of `server.py` and is left as a documented option rather than enabled by default, since it roughly doubles guardian latency.
+The standard tier names an optional `secondary_guardian` in `models.yaml`. Palisade does not load or call it yet; the entry records the intended pairing. The recommended pattern for high-severity categories (weapons, child safety, cyber-offense) is to treat a hit from either guardian as a block, because the two models have complementary blind spots: one catches prompt-injection patterns the other misses, and the other over-blocks some benign traffic that the first passes. For routine categories, a single guardian keeps latency down. This ensemble behavior is a policy choice; wiring a second guardian into the request path is a small extension of `server.py` and is left as a documented option rather than enabled by default, since it roughly doubles guardian latency.
 
 ## The cost of the US-only constraint
 

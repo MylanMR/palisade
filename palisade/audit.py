@@ -21,6 +21,31 @@ from typing import Any, Iterator
 from . import canonical_json, sha256_text, secure_mkdir, FILE_MODE, DIR_MODE, POSIX
 
 GENESIS = "0" * 64
+WRITER_LOCK = ".writer.lock"
+
+# One writer per audit directory. Two processes appending at once would each continue
+# from the same record and fork the chain, which verification then reports as a break.
+# The lock is held for the life of the process and released by the operating system when
+# the process ends, so a crash never leaves it stuck.
+_WRITER_FDS: dict[str, int] = {}
+_WRITER_GUARD = threading.Lock()
+
+
+class AuditBusy(RuntimeError):
+    """Another Palisade process is already writing this audit log."""
+
+
+def _lock_exclusive(fd: int) -> bool:
+    try:
+        if POSIX:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        return True
+    except OSError:
+        return False
 
 
 @dataclass
@@ -66,7 +91,28 @@ class AuditLog:
         secure_mkdir(self.dir, dir_mode)
         self.rotate_bytes = rotate_mb * 1024 * 1024
         self._lock = threading.Lock()
+        self._writer = False
         self._seq, self._last_hash, self._current = self._recover()
+
+    # ---- single writer ----
+    def claim_writer(self) -> None:
+        """Become the only process appending to this directory, or raise AuditBusy.
+        Readers (verify, reports, the review page) never need this. Call it at startup so a
+        second copy stops before it loads a model; append() also calls it."""
+        if self._writer:
+            return
+        key = str(self.dir.resolve())
+        with _WRITER_GUARD:
+            if key not in _WRITER_FDS:
+                fd = os.open(self.dir / WRITER_LOCK, os.O_RDWR | os.O_CREAT, self.file_mode)
+                if not _lock_exclusive(fd):
+                    os.close(fd)
+                    raise AuditBusy(f"another Palisade process is writing the audit log in {self.dir}; "
+                                    "stop it first (two writers would fork the chain)")
+                _WRITER_FDS[key] = fd
+                # Another writer may have appended between our first read and the lock.
+                self._seq, self._last_hash, self._current = self._recover()
+            self._writer = True
 
     # ---- state recovery ----
     def _files(self) -> list[Path]:
@@ -89,7 +135,12 @@ class AuditLog:
         return seq, h, last
 
     def _new_file(self) -> Path:
-        p = self.dir / f"audit-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.jsonl"
+        t = time.time()
+        while True:      # names sort in time order; never reuse one (two rotations in a second)
+            p = self.dir / f"audit-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime(t))}.jsonl"
+            if not p.exists():
+                break
+            t += 1
         # Create with the restrictive mode from the start so the file is never world-readable.
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, self.file_mode)
         os.close(fd)
@@ -111,12 +162,38 @@ class AuditLog:
         return failed
 
     @staticmethod
-    def _iter_file(path: Path) -> Iterator[dict]:
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
+    def _iter_lines(path: Path) -> Iterator[tuple[int, dict | None]]:
+        """(line number, record) for each non-empty line; the record is None when the line
+        is not a JSON object (an interrupted write, disk damage, or an edit)."""
+        with open(path, "r", encoding="utf-8", errors="replace", newline="\n") as f:
+            for n, line in enumerate(f, 1):
                 line = line.strip()
-                if line:
-                    yield json.loads(line)
+                if not line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    rec = None
+                yield n, rec if isinstance(rec, dict) else None
+
+    @classmethod
+    def _iter_file(cls, path: Path) -> Iterator[dict]:
+        """Readable records only. verify() is what reports an unreadable line."""
+        for _, rec in cls._iter_lines(path):
+            if rec is not None:
+                yield rec
+
+    @staticmethod
+    def _ends_mid_line(path: Path) -> bool:
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                if f.tell() == 0:
+                    return False
+                f.seek(-1, os.SEEK_END)
+                return f.read(1) != b"\n"
+        except OSError:
+            return False
 
     # ---- writing ----
     @staticmethod
@@ -126,7 +203,12 @@ class AuditLog:
 
     def append(self, rec: AuditRecord) -> AuditRecord:
         with self._lock:
+            self.claim_writer()
             if self._current is None or self._current.stat().st_size >= self.rotate_bytes:
+                self._current = self._new_file()
+            elif self._ends_mid_line(self._current):
+                # An interrupted write left a partial last line. Existing bytes are never
+                # changed; start a fresh file so the damaged one stays exactly as found.
                 self._current = self._new_file()
             self._seq += 1
             rec.seq = self._seq
@@ -136,6 +218,10 @@ class AuditLog:
             with open(self._current, "a", encoding="utf-8") as f:
                 f.write(canonical_json(d) + "\n")
                 f.flush()
+                try:
+                    os.fsync(f.fileno())      # on disk before the answer is returned
+                except OSError:
+                    pass
             self._last_hash = d["hash"]
             rec.hash = d["hash"]
             return rec
@@ -177,13 +263,22 @@ class AuditLog:
         prev, count, first_bad = GENESIS, 0, None
         expected_seq = 0
         for f in self._files():
-            for rec in self._iter_file(f):
+            for line_no, rec in self._iter_lines(f):
+                if rec is None:
+                    # Not a record: an interrupted write, disk damage, or an edit. It is
+                    # reported as a break and never crashes verification. The records after
+                    # it are still checked against the last readable one.
+                    if first_bad is None:
+                        first_bad = {"file": f.name, "seq": expected_seq + 1, "line": line_no,
+                                     "reason": "unreadable line"}
+                    continue
                 expected_seq += 1
                 ok = (rec.get("prev_hash") == prev
                       and rec.get("seq") == expected_seq
                       and self.compute_hash(prev, rec) == rec.get("hash"))
                 if not ok and first_bad is None:
-                    first_bad = {"file": f.name, "seq": rec.get("seq")}
+                    first_bad = {"file": f.name, "seq": rec.get("seq"), "line": line_no,
+                                 "reason": "record does not match the chain"}
                 prev = rec.get("hash", "")
                 count += 1
         return {"records": count, "intact": first_bad is None, "first_break": first_bad,

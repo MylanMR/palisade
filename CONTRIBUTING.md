@@ -12,14 +12,15 @@ python -m pytest tests/ -q
 
 `requirements.txt` lists what Palisade needs. `requirements.lock` and `requirements-dev.lock` record the exact versions and hashes that actually get installed, for every supported Python version and platform. Every install path uses the locks with `--require-hashes`, so pip refuses any package that does not match.
 
-To change a dependency, edit `requirements.txt` (or `requirements-dev.txt`), then regenerate both locks with [uv](https://docs.astral.sh/uv/):
+To change a dependency, edit `requirements.txt` (or `requirements-dev.txt`), then regenerate the locks with [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv pip compile requirements.txt --universal --python-version 3.9 --generate-hashes -o requirements.lock
 uv pip compile requirements.txt requirements-dev.txt --universal --python-version 3.9 --generate-hashes -o requirements-dev.lock
+uv pip compile requirements.txt requirements-dev.txt requirements-harness.txt -c requirements-dev.lock --python-version 3.12 --generate-hashes -o requirements-harness.lock
 ```
 
-Review the diff of the lock files, not just the requirement files: every changed version and hash is code you are choosing to run. The development setup above should then use `pip install --require-hashes -r requirements-dev.lock`.
+`requirements-harness.lock` adds the `gguf` package, which the live harness tests use to generate a tiny model; CI installs it for the `harness-live` job only. Review the diff of the lock files, not just the requirement files: every changed version and hash is code you are choosing to run. The development setup above should then use `pip install --require-hashes -r requirements-dev.lock`.
 
 GitHub Actions in `.github/workflows/` are pinned to full commit SHAs. Dependabot proposes updates; check the release before merging one.
 

@@ -101,12 +101,28 @@ def detect() -> Host:
     return Host(os_name, arch, ram_gb, cores, gpu, vram, backend, f"{os_name}-{arch}-{backend}")
 
 
+RAM_TOLERANCE_GB = 1.0
+
+
+def tier_warning(host: Host, tiers: dict, tier: str) -> str:
+    """A note when a tier chosen in settings asks for more memory than this machine has."""
+    if tier == choose_tier(host, tiers):
+        return ""                 # what Palisade would pick itself (a GPU can qualify a machine)
+    need = float(tiers.get(tier, {}).get("min_ram_gb", 0) or 0)
+    if need and host.ram_gb + RAM_TOLERANCE_GB < need:
+        return (f"tier '{tier}' is meant for {need:g} GB of memory or more and this machine has "
+                f"{host.ram_gb:.0f} GB; expect slow answers or a model server that fails to start")
+    return ""
+
+
 def choose_tier(host: Host, tiers: dict, override: str = "auto") -> str:
     if override and override != "auto":
         if override not in tiers:
             raise ValueError(f"tier '{override}' not defined in models.yaml")
         return override
-    if host.ram_gb >= tiers["standard"]["min_ram_gb"] or host.vram_gb >= 8:
+    # Operating systems report a little less than the installed memory (firmware and
+    # integrated graphics reserve some), so a 24 GB machine shows as about 23.4.
+    if host.ram_gb + RAM_TOLERANCE_GB >= tiers["standard"]["min_ram_gb"] or host.vram_gb + 0.5 >= 8:
         return "standard"
     return "small"
 

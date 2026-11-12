@@ -18,7 +18,12 @@ async function api(path, opts) {
   const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts));
   const type = res.headers.get('content-type') || '';
   const body = type.includes('json') ? await res.json() : await res.text();
-  if (!res.ok) { const e = new Error((body && body.error) || res.statusText); e.status = res.status; e.body = body; throw e; }
+  if (!res.ok) {
+    // The session token is new at every start, so a page opened before a restart gets 401.
+    const msg = res.status === 401 ? 'Palisade restarted since this page was opened. Reload the page to continue.'
+      : (body && body.error) || res.statusText;
+    const e = new Error(msg); e.status = res.status; e.body = body; throw e;
+  }
   return body;
 }
 function copyButton(value, label = 'Copy') {

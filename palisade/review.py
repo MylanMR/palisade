@@ -25,7 +25,9 @@ from . import sha256_text, __version__
 from .audit import AuditLog
 
 REPORT_HASH_PREFIX = "Report SHA-256 (all lines above): "
-_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# Control characters and the Unicode line breaks (NEL, LS, PS): none may start a new line
+# in a report, or stored text could forge report lines.
+_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
 
 DECISION_LABEL = {
     "answered": "answered",
@@ -45,10 +47,10 @@ def _who() -> str:
 
 
 def _score(verdicts: list[dict], stage: str) -> str:
-    for v in verdicts:
-        if v.get("stage") == stage:
-            return f"{float(v.get('p_violation', 0)):.2f}"
-    return "  -  "
+    # A stage can hold several verdicts (the message alone, the conversation together, a
+    # per-category recheck). Show the highest, which is the one that decided the outcome.
+    scores = [float(v.get("p_violation", 0)) for v in verdicts if v.get("stage") == stage]
+    return f"{max(scores):.2f}" if scores else "  -  "
 
 
 def _cats(verdicts: list[dict]) -> str:
@@ -75,6 +77,7 @@ def render_report(log: AuditLog, *, decision: str | None = None,
 
     status = (f"INTACT ({v['records']} records verified)" if v["intact"]
               else f"BROKEN at record #{v['first_break']['seq']} in {v['first_break']['file']} "
+                   f"line {v['first_break'].get('line', '?')}, {v['first_break'].get('reason', 'chain mismatch')} "
                    f"({v['records']} records scanned) - TREAT THIS LOG AS UNTRUSTED")
     rule = "=" * 118
     lines = [

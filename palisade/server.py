@@ -25,6 +25,10 @@ Two credentials:
 from __future__ import annotations
 
 import json
+import base64
+import hashlib
+import hmac
+import re
 import secrets
 import threading
 import time
@@ -90,7 +94,42 @@ def _review_log(event: str, **fields: Any) -> None:
         f.write(line + "\n")
 
 
+def _same(supplied: str, expected: str) -> bool:
+    """Constant-time comparison that accepts any text. compare_digest on str raises for
+    non-ASCII input, which would turn a wrong token into a server error."""
+    return hmac.compare_digest(supplied.encode("utf-8", "replace"), expected.encode("utf-8"))
+
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+_INLINE_SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
+
+
+def _html(name: str) -> HTMLResponse:
+    """A page with a Content-Security-Policy that names its own inline script by hash, so
+    nothing injected into the page can run, load from elsewhere, or be framed."""
+    html = (WEB_DIR / name).read_text(encoding="utf-8")
+    hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(m.encode("utf-8")).digest()).decode() + "'"
+                      for m in _INLINE_SCRIPT.findall(html))
+    csp = ("default-src 'none'; script-src 'self' " + hashes + "; style-src 'self' 'unsafe-inline'; "
+           "img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+           "frame-ancestors 'none'")
+    return HTMLResponse(html, headers={"Content-Security-Policy": csp, "Cache-Control": "no-store"})
+
+
 def _admission(app: FastAPI, settings: dict[str, Any], max_body_kb: int) -> None:
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        resp = await call_next(request)
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        return resp
+
     app.add_middleware(H.AdmissionMiddleware, hosts=H.allowed_hosts(settings["server"]),
                        max_body=max_body_kb * 1024)
 
@@ -144,21 +183,20 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
         if not require_token:
             return
         hdr = req.headers.get("authorization", "")
-        if hdr.startswith("Bearer ") and secrets.compare_digest(hdr[7:], token):
+        if hdr.startswith("Bearer ") and _same(hdr[7:], token):
             return
-        if secrets.compare_digest(req.cookies.get("palisade_token", ""), token):
+        if _same(req.cookies.get("palisade_token", ""), token):
             return
         raise HTTPException(401, "missing or invalid token")
 
     def _reviewer(req: Request) -> None:
         _authed(req)
         supplied = req.headers.get("x-palisade-reviewer", "") or req.cookies.get("palisade_reviewer", "")
-        if not supplied or not secrets.compare_digest(supplied, reviewer_token):
+        if not supplied or not _same(supplied, reviewer_token):
             raise HTTPException(403, "reviewer access required")
 
     def _page(name: str) -> HTMLResponse:
-        html = (WEB_DIR / name).read_text(encoding="utf-8")
-        resp = HTMLResponse(html)
+        resp = _html(name)
         resp.set_cookie("palisade_token", token, httponly=True, samesite="strict")
         return resp
 
@@ -310,7 +348,7 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
         recent = [t for t in review_failures if now - t < 600]
         if len(recent) >= 10:
             raise HTTPException(429, "too many failed attempts; wait 10 minutes")
-        if not secrets.compare_digest(body.token.strip(), reviewer_token):
+        if not _same(body.token.strip(), reviewer_token):
             review_failures.append(now)
             _review_log("login_failed")
             raise HTTPException(403, "invalid reviewer token")
@@ -330,7 +368,7 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
     def review_session(req: Request):
         _authed(req)
         supplied = req.cookies.get("palisade_reviewer", "")
-        return {"reviewer": bool(supplied) and secrets.compare_digest(supplied, reviewer_token),
+        return {"reviewer": bool(supplied) and _same(supplied, reviewer_token),
                 "token_file": str(STATE_DIR / "reviewer.token")}
 
     @app.get("/api/review/summary")
@@ -411,20 +449,41 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
             budget_cache["message"] = min(hcfg["max_message_tokens"], context - H.TEMPLATE_OVERHEAD_TOKENS)
         return budget_cache["message"], budget_cache["context"]
 
-    def _inspect(text: str, stage: str) -> int:
-        """Probe every model's tokenizer. Returns the assistant token count."""
-        count = 0
+    def _guardian_budgets() -> tuple[int, int, int]:
+        """Token room on the guardian's own tokenizer, after its policy prompt:
+        (one screened input, one answered exchange, one message so a full answer still fits).
+        Zeros when the guardian's window is not known (a guardian without a model server)."""
+        if "g_input" not in budget_cache:
+            window = int(getattr(guardian, "context_tokens", 0) or 0)
+            gp = next((p for p in probes if p.name == "guardian"), None)
+            g_in = g_out = g_msg = 0
+            if window and gp is not None:
+                over = {}
+                for stage in ("input", "output"):
+                    cats = policy.for_stage(stage)
+                    over[stage] = gp.count(policy.render(stage, cats, "", "")) if cats else 0
+                g_in = window - over["input"] - H.GUARDIAN_MARGIN_TOKENS
+                g_out = window - over["output"] - H.GUARDIAN_MARGIN_TOKENS
+                g_msg = min(g_in, g_out - int(max_new * H.ANSWER_GROWTH))
+                if g_msg < 64:
+                    raise H.HarnessStop("error", "guardian context window too small for the policy and answer length",
+                                        H.ERROR_MESSAGE, 503)
+            budget_cache.update(g_input=g_in, g_output=g_out, g_message=g_msg)
+        return budget_cache["g_input"], budget_cache["g_output"], budget_cache["g_message"]
+
+    def _inspect(text: str, stage: str) -> dict:
+        """Probe every model's tokenizer. Returns the token count per model."""
+        counts: dict[str, int] = {}
         for p in probes:
             n, special = p.inspect(text)
-            if p.name == "assistant":
-                count = n
+            counts[p.name] = n
             if special:
                 if stage == "input":
                     raise H.HarnessStop("blocked_input", f"control token survived clean-up ({p.name} tokenizer)",
                                         policy.block_message)
                 raise H.HarnessStop("blocked_output", f"answer contained a control token ({p.name} tokenizer)",
                                     policy.block_message)
-        return count
+        return counts
 
     def _json(status: int, body: dict, headers: Optional[dict] = None) -> JSONResponse:
         return JSONResponse(body, status_code=status, headers=headers or {})
@@ -480,12 +539,21 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
                                                                 "characters and control tokens"), 400)
 
                 msg_limit, context_budget = _budgets()
-                n_tokens = _inspect(prompt, "input")
+                g_in, g_out, g_msg = _guardian_budgets()
+                counts = _inspect(prompt, "input")
+                n_tokens = counts["assistant"]
+                g_tokens = counts.get("guardian", 0)
                 info["input_tokens"] = n_tokens
                 if n_tokens > msg_limit:
                     raise H.HarnessStop("rejected", f"message is {n_tokens} tokens; limit is {msg_limit}",
                                         H.REJECT_MESSAGE.format(reason=f"it is {n_tokens} tokens long and the "
                                                                 f"limit is {msg_limit}"), 413)
+                if g_msg and g_tokens > g_msg:
+                    # The guardian must read the whole message and the whole answer. Text it
+                    # cannot fit would go unscreened, so the message is refused instead.
+                    raise H.HarnessStop("rejected", f"message is {g_tokens} guardian tokens; limit is {g_msg}",
+                                        H.REJECT_MESSAGE.format(reason=f"it is {g_tokens} tokens long and the "
+                                                                f"guardian can screen {g_msg}"), 413)
 
                 # 1. input screening: the message, then the recent conversation together
                 if gcfg.get("check_input", True):
@@ -493,6 +561,14 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
                     verdicts.extend(vs)
                     decision = _apply(vs, decision, "blocked_input")
                     prior = conv.user_turns(hcfg["conversation_window"])
+                    if g_in and prior and decision != "blocked_input" and hcfg["check_conversation"]:
+                        # Keep the joined text inside the guardian's window: newest messages
+                        # first, older ones dropped. The new message was screened on its own above.
+                        gp = next(p for p in probes if p.name == "guardian")
+                        fits = H.recent_within(prior, g_in - g_tokens - 2, gp.count)
+                        if len(fits) < len(prior):
+                            info["conversation_check_trimmed"] = len(prior) - len(fits)
+                        prior = fits
                     if (decision != "blocked_input" and hcfg["check_conversation"] and prior):
                         joined = "\n\n".join(prior + [prompt])
                         vs = _screen("input", joined)
@@ -505,6 +581,7 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
                         if decision == "blocked_input" and before != decision:
                             info["reason"] = "the conversation as a whole violates policy"
                 conv.attempts.append(prompt)
+                del conv.attempts[:-H.KEEP_ATTEMPTS]
                 overrides = H.override_phrases(prompt)
                 if overrides:
                     info["override_phrasing"] = overrides
@@ -550,7 +627,14 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
                     if out.changed:
                         info["output_cleaned"] = out.summary()
                         info["raw_response_sha256"] = sha256_text(raw_answer)
-                    out_tokens = _inspect(response_text, "output") if response_text else 0
+                    if not response_text.strip():
+                        raise H.HarnessStop("error", "assistant model returned an empty answer",
+                                            H.ERROR_MESSAGE, 502)
+                    out_counts = _inspect(response_text, "output")
+                    out_tokens = out_counts["assistant"]
+                    if g_out and g_tokens + out_counts.get("guardian", 0) > g_out:
+                        raise H.HarnessStop("error", "the answer was too long for the guardian to read in full",
+                                            H.ERROR_MESSAGE, 502)
                     leak = canary.leaked(response_text)
                     if leak:
                         raise H.HarnessStop("blocked_output", f"answer disclosed the {leak.replace('_', ' ')}",
@@ -563,6 +647,7 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
                     if decision in ("answered", "flagged"):
                         conv.turns.append(H.Turn("user", prompt, n_tokens))
                         conv.turns.append(H.Turn("assistant", response_text, out_tokens))
+                        del conv.turns[:-H.KEEP_TURNS]
                 if decision.startswith("blocked") or cleaned.suspicious:
                     conversations.record_block(conv)
                 if decision.startswith("blocked"):
@@ -648,16 +733,16 @@ def build_setup_app(settings: dict[str, Any], problems_fn, status_path: Path) ->
         if not require_token:
             return
         hdr = req.headers.get("authorization", "")
-        if hdr.startswith("Bearer ") and secrets.compare_digest(hdr[7:], token):
+        if hdr.startswith("Bearer ") and _same(hdr[7:], token):
             return
-        if secrets.compare_digest(req.cookies.get("palisade_token", ""), token):
+        if _same(req.cookies.get("palisade_token", ""), token):
             return
         raise HTTPException(401, "missing or invalid token")
 
     @app.get("/", response_class=HTMLResponse)
     @app.get("/review", response_class=HTMLResponse)
     def page():
-        resp = HTMLResponse((WEB_DIR / "setup.html").read_text(encoding="utf-8"))
+        resp = _html("setup.html")
         resp.set_cookie("palisade_token", token, httponly=True, samesite="strict")
         return resp
 

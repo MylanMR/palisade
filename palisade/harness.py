@@ -44,7 +44,7 @@ import unicodedata
 from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 # ---------------------------------------------------------------------------- settings
 
@@ -84,6 +84,10 @@ BOUNDS: dict[str, tuple[float, float]] = {
 }
 
 TEMPLATE_OVERHEAD_TOKENS = 8           # role markers per turn
+GUARDIAN_MARGIN_TOKENS = 64            # start token, the one-token answer, tokenizer rounding
+ANSWER_GROWTH = 1.5                    # an answer may count for more tokens on the guardian's tokenizer
+KEEP_TURNS = 2 * 64                    # per conversation; the largest max_history_turns, in pairs
+KEEP_ATTEMPTS = 16                     # per conversation; above the largest conversation_window
 RESERVE_TOKENS = 32                    # generation prompt and safety margin
 
 
@@ -271,6 +275,10 @@ class TokenizerProbe:
             raise ProbeError(f"{self.name} tokenizer returned no tokens")
         return [t["id"] if isinstance(t, dict) else int(t) for t in toks]
 
+    def count(self, text: str) -> int:
+        """Token count of text read as plain text."""
+        return len(self._ids(text, False))
+
     def inspect(self, text: str) -> tuple[int, bool]:
         """Return (token count, contains a control token)."""
         plain = self._ids(text, False)
@@ -409,11 +417,26 @@ class Conversations:
             return len(self._items)
 
 
+def recent_within(texts: list[str], budget: int, count: Callable[[str], int]) -> list[str]:
+    """The newest texts whose token counts fit the budget, oldest dropped first, in their
+    original order. Used so the joined conversation check always fits the guardian's window."""
+    kept: list[str] = []
+    for t in reversed(texts):
+        cost = count(t) + 2          # the blank line that joins messages
+        if cost > budget:
+            break
+        kept.insert(0, t)
+        budget -= cost
+    return kept
+
+
 def build_context(conv: Conversation, budget: int, max_turns: int) -> list[Turn]:
     """Newest turns that fit the token budget, kept as whole user/assistant pairs, oldest
     dropped first. The budget already excludes the system prompt and the new message."""
     pairs: list[list[Turn]] = []
     turns = conv.turns[-max_turns:] if max_turns else []
+    while turns and turns[0].role != "user":
+        turns = turns[1:]          # an odd limit must not cut a pair and lead with an answer
     i = len(turns)
     while i > 0:
         j = i - 1

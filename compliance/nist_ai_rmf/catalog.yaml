@@ -8,8 +8,9 @@
 #
 # SCOPE HONESTY. Palisade is one runtime control on one desktop system. Many RMF
 # subcategories are organizational (workforce, legal, third-party governance) and cannot
-# be met by software. Those are scored `out_of_scope` with a reason, not silently skipped
-# or claimed. A benchmark that marks organizational controls "met" because a tool exists
+# be met by software. The ones listed here are `manual` (a person attests, with evidence)
+# and are never auto-passed; GenAI-profile risks the stack does not address are scored
+# `out_of_scope` with a reason. A benchmark that marks organizational controls "met" because a tool exists
 # is the failure mode this catalog is built to avoid.
 #
 # Scoring per control:
@@ -21,7 +22,7 @@
 # This catalog paraphrases NIST subcategory intent; it does not reproduce NIST text.
 # Official source: https://doi.org/10.6028/NIST.AI.100-1 and https://doi.org/10.6028/NIST.AI.600-1
 
-catalog_version: 1.0.0
+catalog_version: 1.1.0
 framework:
   name: NIST AI Risk Management Framework
   core: NIST.AI.100-1 (AI RMF 1.0)
@@ -31,7 +32,8 @@ framework:
   note: >
     AI RMF 1.0 defines 72 subcategories. This catalog scores the subset a single desktop
     runtime control can bear on, plus the GenAI-profile risks it directly mitigates. The
-    remainder are enumerated as out_of_scope so coverage is honest rather than inflated.
+    remainder are organizational and are left out of the catalog, so coverage is reported over
+    the listed subcategories only and is never a claim about the whole framework.
 
 controls:
   # ---------------- GOVERN ----------------
@@ -92,7 +94,8 @@ controls:
     check: architecture_documented
     palisade: Hardware tiers, backends, and context limits are defined in config and docs.
 
-  - id: MAP-3.4
+  # MAP 3.5 is the human-oversight subcategory (MAP 3.4 covers operator proficiency).
+  - id: MAP-3.5
     intent: Processes for operator oversight of AI outputs are defined.
     method: auto
     check: output_check_enabled
@@ -151,7 +154,8 @@ controls:
     palisade: Timestamped eval JSON is retained under data/eval for review.
 
   # ---------------- MANAGE ----------------
-  - id: MANAGE-1.2
+  # MANAGE 1.3 is the planned-response subcategory (MANAGE 1.2 covers risk prioritization).
+  - id: MANAGE-1.3
     intent: Strategies to respond to and recover from identified risks are planned.
     method: auto
     check: block_action_enforced

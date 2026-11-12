@@ -38,6 +38,7 @@ def _requirement_names(path):
 @pytest.mark.parametrize("lock,sources", [
     ("requirements.lock", ["requirements.txt"]),
     ("requirements-dev.lock", ["requirements.txt", "requirements-dev.txt"]),
+    ("requirements-harness.lock", ["requirements.txt", "requirements-dev.txt", "requirements-harness.txt"]),
 ])
 def test_locks_pin_every_requirement_with_hashes(lock, sources):
     entries = _lock_entries(lock)

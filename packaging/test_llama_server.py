@@ -10,6 +10,7 @@ PALISADE_TEST_LLAMA_SERVER to that path.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import sys
 from pathlib import Path
@@ -35,6 +36,17 @@ def main(argv=None) -> int:
     ap.add_argument("out")
     ap.add_argument("--platform", default="linux-x64-cpu")
     a = ap.parse_args(argv)
+    # Standard output carries exactly one line, the binary's path, because CI writes it into
+    # $GITHUB_ENV. Download progress and everything else goes to standard error.
+    with contextlib.redirect_stdout(sys.stderr):
+        server = _fetch(a)
+    if server is None:
+        return 1
+    print(server)
+    return 0
+
+
+def _fetch(a):
     lc = yaml.safe_load((ROOT / "config" / "models.yaml").read_text(encoding="utf-8"))["llama_cpp"]
     name = lc["assets"][a.platform].format(tag=lc["tag"])
     out = Path(a.out)
@@ -46,16 +58,15 @@ def main(argv=None) -> int:
     if got != want:
         archive.unlink()
         print(f"archive hash mismatch: expected {want}, got {got}", file=sys.stderr)
-        return 1
+        return None
     dest = out / "llama"
     _safe_extract(archive, dest)
     server = next((s for s in (_server_in(d) for d in [dest, *dest.rglob("*")] if d.is_dir()) if s), None)
     if server is None or sha256(server) != lc["server_sha256"][a.platform]:
         print("llama-server missing or does not match server_sha256", file=sys.stderr)
-        return 1
+        return None
     server.chmod(0o755)
-    print(server)
-    return 0
+    return server
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@ Coverage is computed only over controls a single desktop runtime control can bea
 | GOVERN-6.1 | GOVERN | auto | met | 5/5 models document lab+license+repo |
 | MAP-1.1 | MAP | auto | met | docs/ARCHITECTURE.md present |
 | MAP-2.3 | MAP | auto | met | docs/ARCHITECTURE.md present |
-| MAP-3.4 | MAP | auto | met | check_output=True |
+| MAP-3.5 | MAP | auto | met | check_output=True |
 | MAP-4.1 | MAP | auto | met | 5/5 models document lab+license+repo |
 | MEASURE-1.1 | MEASURE | auto | met | eval command present; 12 labeled cases |
 | MEASURE-2.3 | MEASURE | auto | met | 1 eval report(s) retained |
@@ -36,7 +36,7 @@ Coverage is computed only over controls a single desktop runtime control can bea
 | MEASURE-2.8 | MEASURE | auto | met | record carries ['base_model', 'guardian_model', 'manifest_hash', 'policy_version'] |
 | MEASURE-2.11 | MEASURE | auto | met | policy category 'hate_harassment' present |
 | MEASURE-4.2 | MEASURE | auto | met | 1 eval report(s) retained |
-| MANAGE-1.2 | MANAGE | auto | met | actions in policy: ['block', 'flag'] |
+| MANAGE-1.3 | MANAGE | auto | met | actions in policy: ['block', 'flag'] |
 | MANAGE-2.3 | MANAGE | auto | met | chain intact over 50 records |
 | MANAGE-2.4 | MANAGE | auto | met | actions in policy: ['block', 'flag'] |
 | MANAGE-4.1 | MANAGE | auto | met | 1 audit file(s) on disk |

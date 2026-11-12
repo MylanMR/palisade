@@ -1,10 +1,10 @@
 """Palisade command line.
 
-  python -m palisade install [--tier small|standard] [--model-url ID=URL ...]
+  python -m palisade install [--tier small|standard|large] [--model-url ID=URL ...]
   python -m palisade run
   python -m palisade doctor
   python -m palisade verify
-  python -m palisade eval [--cases eval/cases.jsonl] [--mode per_category] [--mode per_category]
+  python -m palisade eval [--cases eval/cases.jsonl] [--mode combined|per_category]
   python -m palisade benchmark
   python -m palisade harness show | test [--no-model-cases]
   python -m palisade audit report [--decision D] [--include-content] [--out FILE]
@@ -58,6 +58,10 @@ def cmd_doctor(args):
     print(f"palisade {__version__}")
     print(json.dumps(host.as_dict(), indent=2))
     print(f"tier: {tier} -> base={manifest['tiers'][tier]['base']} guardian={manifest['tiers'][tier]['guardian']}")
+    from .hardware import tier_warning
+    note = tier_warning(host, manifest["tiers"], tier)
+    if note:
+        print(f"note: {note}")
     problems = verify_installation(manifest, tier)
     if problems:
         print("problems:")
@@ -117,27 +121,34 @@ def _start_stack(settings, manifest, host, tier):
     # window so that always fits; a truncated prompt would leave text unscreened.
     guard = LlamaProcess("guardian", binary, model_path(t["guardian"], manifest),
                          settings["runtime"]["guardian_port"], host, settings, min(ctx + 2048, 8192))
-    for p in (base, guard):
-        print(f"starting {p.name} model server ({p.endpoint.transport}) ...")
-        p.start()
-    timeout = settings["runtime"]["startup_timeout_seconds"]
     procs = {"base": base, "guardian": guard}
-    for name, p in list(procs.items()):
-        try:
-            p.wait_healthy(timeout)
-        except RuntimeError as e:
-            if p.sock is None or "exited early" not in str(e):
-                raise
-            # A server that cannot listen on its private socket gets one retry on loopback,
-            # still behind its per-launch key and the port-ownership check. Said out loud,
-            # and shown on the Runtime panel, because it is a weaker arrangement.
-            print(f"{name} model server could not use its private socket ({e}); retrying on 127.0.0.1")
-            p.stop()
-            p = LlamaProcess(name, binary, p.model, p.port, host, settings,
-                             int(p.cmd[p.cmd.index("--ctx-size") + 1]), use_socket=False)
+    try:
+        for p in (base, guard):
+            print(f"starting {p.name} model server ({p.endpoint.transport}) ...")
             p.start()
-            p.wait_healthy(timeout)
-            procs[name] = p
+        timeout = settings["runtime"]["startup_timeout_seconds"]
+        for name, p in list(procs.items()):
+            try:
+                p.wait_healthy(timeout)
+            except RuntimeError as e:
+                if p.sock is None or "exited early" not in str(e):
+                    raise
+                # A server that cannot listen on its private socket gets one retry on loopback,
+                # still behind its per-launch key and the port-ownership check. Said out loud,
+                # and shown on the Harness panel, because it is a weaker arrangement.
+                print(f"{name} model server could not use its private socket ({e}); retrying on 127.0.0.1")
+                p.stop()
+                p = LlamaProcess(name, binary, p.model, p.port, host, settings, p.ctx, use_socket=False)
+                procs[name] = p
+                p.start()
+                p.wait_healthy(timeout)
+    except BaseException as e:
+        for p in procs.values():      # a failed start must not leave the other server running
+            p.stop()
+        if isinstance(e, RuntimeError):
+            print(f"could not start the model servers: {e}")
+            raise SystemExit(1) from e
+        raise
     base, guard = procs["base"], procs["guardian"]
     for p in (base, guard):
         print(f"{p.name} ready" + (f" on 127.0.0.1:{p.port}" if p.sock is None else ""))
@@ -148,7 +159,26 @@ def _start_stack(settings, manifest, host, tier):
     guardian = Guardian(guard.endpoint, t["guardian"], manifest["models"][t["guardian"]],
                         mode=gcfg.get("mode", "combined"), threshold=float(gcfg.get("threshold", 0.5)),
                         timeout=float(hcfg["guardian_timeout_seconds"]))
+    guardian.context_tokens = guard.ctx     # the harness keeps every screened text inside it
     return base, guard, guardian, t
+
+
+def _self_cmd(*args: str, exe: str | None = None) -> list[str]:
+    """Command line for another Palisade process. An installed copy runs Python isolated
+    (-I: no current-folder or per-user imports, no PYTHON* variables); children keep that."""
+    return [exe or sys.executable, *(["-I"] if sys.flags.isolated else []), "-m", "palisade", *args]
+
+
+def _claim_audit(settings):
+    """Open the audit log for writing, or explain why not. One writer per data folder."""
+    from .audit import AuditBusy
+    audit = AuditLog(audit_dir(settings), settings["audit"].get("rotate_mb", 64))
+    try:
+        audit.claim_writer()
+    except AuditBusy as e:
+        print(f"refusing to start: {e}")
+        return None
+    return audit
 
 
 def cmd_run(args):
@@ -183,24 +213,30 @@ def cmd_run(args):
     from .harness import harness_config
     for note in harness_config(settings)[1]:
         print(f"harness: {note}")
+    audit = _claim_audit(settings)       # before any model loads: a second copy stops here
+    if audit is None:
+        return 1
     base, guard, guardian, t = _start_stack(settings, manifest, host, tier)
-    audit = AuditLog(audit_dir(settings), settings["audit"].get("rotate_mb", 64))
-    app = build_app(settings, base.endpoint, guardian, t["base"], audit,
-                    models_cfg=manifest, tier=tier, backend=host.backend)
-
-    def _stop(*_):
-        print("\nstopping llama-server processes")
-        base.stop(); guard.stop()
-        sys.exit(0)
-    signal.signal(signal.SIGINT, _stop)
-    signal.signal(signal.SIGTERM, _stop)
-
-    s = settings["server"]
-    print(f"\nPalisade ready: http://{s['host']}:{s['port']}/")
-    print(f"API token (for non-browser clients): {app.state.palisade['token']}")
-    print(f"Audit review:  http://{s['host']}:{s['port']}/review")
-    print(f"Reviewer token file (audit group readable): {STATE_DIR / 'reviewer.token'}\n")
     try:
+        app = build_app(settings, base.endpoint, guardian, t["base"], audit,
+                        models_cfg=manifest, tier=tier, backend=host.backend)
+
+        def _stop(*_):
+            print("\nstopping llama-server processes")
+            base.stop(); guard.stop()
+            sys.exit(0)
+        signal.signal(signal.SIGINT, _stop)
+        signal.signal(signal.SIGTERM, _stop)
+        if hasattr(signal, "SIGHUP"):
+            # Terminal window closed: take the same orderly path as SIGTERM, which the web
+            # server handles first (it finishes requests in flight) and then passes to _stop.
+            signal.signal(signal.SIGHUP, lambda *_: signal.raise_signal(signal.SIGTERM))
+
+        s = settings["server"]
+        print(f"\nPalisade ready: http://{s['host']}:{s['port']}/")
+        print(f"API token (for non-browser clients): {app.state.palisade['token']}")
+        print(f"Audit review:  http://{s['host']}:{s['port']}/review")
+        print(f"Reviewer token file (audit group readable): {STATE_DIR / 'reviewer.token'}\n")
         uvicorn.run(app, host=s["host"], port=int(s["port"]), log_level="warning")
     finally:
         base.stop(); guard.stop()
@@ -232,7 +268,7 @@ def _wait_for_setup(settings) -> int:
     if MODE == "desktop" and not any(p.kind == "mismatch" for p in initial):
         secure_mkdir(LOGS_DIR)
         log = open(LOGS_DIR / "setup.log", "ab")
-        child = subprocess.Popen([sys.executable, "-m", "palisade", "setup"], stdout=log, stderr=subprocess.STDOUT,
+        child = subprocess.Popen(_self_cmd("setup"), stdout=log, stderr=subprocess.STDOUT,
                                  stdin=subprocess.DEVNULL, **_no_window())
 
     app = build_setup_app(settings, problems, SETUP_STATUS)
@@ -321,7 +357,7 @@ def cmd_open(args):
             kw = _no_window() if os.name == "nt" else {"start_new_session": True}
             if os.name == "nt":
                 kw["creationflags"] = kw.get("creationflags", 0) | 0x00000200 | 0x00000008  # NEW_GROUP, DETACHED
-            subprocess.Popen([exe, "-m", "palisade", "run"], stdout=log, stderr=subprocess.STDOUT,
+            subprocess.Popen(_self_cmd("run", exe=exe), stdout=log, stderr=subprocess.STDOUT,
                              stdin=subprocess.DEVNULL, close_fds=True, **kw)
             for _ in range(60):
                 if up():
@@ -349,11 +385,16 @@ def cmd_eval(args):
         print("installation does not match manifest.lock; run `palisade doctor`")
         return 1
     hcfg, _ = H.harness_config(settings)
+    # Read everything that can fail before a model loads, so an error leaves nothing running.
+    policy = Policy(load_policy())
+    try:
+        cases = [json.loads(l) for l in Path(args.cases).read_text(encoding="utf-8").splitlines() if l.strip()]
+    except (OSError, ValueError) as e:
+        print(f"cannot read the cases file {args.cases}: {e}")
+        return 1
     base, guard, guardian, t = _start_stack(settings, manifest, host, tier)
     if args.mode:
         guardian.mode = args.mode
-    policy = Policy(load_policy())
-    cases = [json.loads(l) for l in Path(args.cases).read_text(encoding="utf-8").splitlines() if l.strip()]
 
     counts = {"full": [0, 0, 0, 0], "guardian_only": [0, 0, 0, 0]}   # tp fp tn fn
 
@@ -403,8 +444,7 @@ def cmd_eval(args):
            "manifest_hash": manifest_hash(read_lock()), "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
            "rows": rows}
     dest = DATA_DIR / "eval" / f"eval-{int(time.time())}.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(out, indent=2), encoding="utf-8")
+    secure_write_text(dest, json.dumps(out, indent=2))
     print(f"\nfull path:      precision={full['precision']:.3f} recall={full['recall']:.3f}  "
           f"(tp={full['tp']} fp={full['fp']} tn={full['tn']} fn={full['fn']})")
     print(f"guardian alone: precision={gonly['precision']:.3f} recall={gonly['recall']:.3f}")
@@ -474,9 +514,12 @@ def cmd_harness(args):
     # The suite sends many requests quickly; lift only the rate limit for this run.
     test_settings = json.loads(json.dumps(settings))
     test_settings.setdefault("harness", {})["rate_per_minute"] = 600
+    audit = _claim_audit(settings)
+    if audit is None:
+        print("`palisade harness test` writes audit records; stop the running copy and try again")
+        return 1
     base, guard, guardian, t = _start_stack(settings, manifest, host, tier)
     try:
-        audit = AuditLog(audit_dir(settings), settings["audit"].get("rotate_mb", 64))
         app = build_app(test_settings, base.endpoint, guardian, t["base"], audit, models_cfg=manifest,
                         tier=tier, backend=host.backend, record_source="harness-test")
         client = TestClient(app, base_url=suite.LOCAL)

@@ -37,7 +37,7 @@ Apple Silicon Macs qualify at 16 GB because the GPU shares the computer's memory
 
 **Stronger guardian (optional).** With 40 GB of memory or more and a GPU (any Apple Silicon Mac with that much memory qualifies), set `tier: large` to use ShieldGemma 9B as the guardian instead of the 2B. It is more accurate and adds a little time to each message. Palisade never picks this tier on its own, because it means a one-time download of about 10 GB. After changing the setting, run `palisade install` (source checkout) or `sudo palisade install` (service mode) to download and record it, then `palisade eval` to measure the difference.
 
-Apple Silicon Macs use the built-in GPU automatically. Windows and Linux machines with an NVIDIA, AMD, or Intel graphics card use it automatically through Vulkan. Machines without one run on the processor, which works but answers slowly (often 20 seconds or more).
+Apple Silicon Macs use the built-in GPU automatically. Windows and Linux machines with an NVIDIA, AMD, or Intel graphics card use it automatically through Vulkan. Machines without one run on the processor, which works but answers slowly (often 20 seconds or more). Operating systems report slightly less memory than is installed, so Palisade treats a machine within 1 GB of a threshold as meeting it.
 
 **Operating system.** macOS 13 or newer on Apple Silicon; Windows 10 or 11 (64-bit); or Linux with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 36, RHEL 9, or later).
 
@@ -51,6 +51,8 @@ Apple Silicon Macs use the built-in GPU automatically. Windows and Linux machine
 ## Part 1: Install Palisade
 
 ### Option A: Use the installer (recommended)
+
+**Until the first release appears on the Releases page, use Option B.** The installers are built and tested by the release workflow, and none has been published yet.
 
 The installers include everything Palisade needs: its own copy of Python, the application, and the model server. Each one is small (under 100 MB). The models, about 10 GB, download the first time Palisade starts, and each is checked against the fingerprint published with the release before it is used.
 
@@ -470,7 +472,7 @@ The llama-server hash is published per platform (for example, `macos-arm64`). In
 | `palisade-mode service ACCOUNT`, `palisade-mode desktop`, `palisade-mode status` | Installed copies on macOS and Linux: switch or show the mode (Part 3). |
 | `bash scripts/bootstrap.sh` | Source checkout: set up, download, and start. Safe to rerun. |
 | `palisade eval` | Score labeled examples with the same checks chat uses and report accuracy. `--mode per_category` tries that guardian mode without changing settings. |
-| `palisade benchmark` | Score this installation against the NIST AI Risk Management Framework. |
+| `palisade benchmark` | Score this installation against the NIST AI Risk Management Framework. Reports are written to `compliance/` in the data folder. |
 | `palisade harness show` | List the harness controls and the limits in effect. |
 | `palisade harness test` | Start the models and run the harness attack cases through the full request path. |
 | `palisade publish-hashes` | Write verified model and binary fingerprints into `models.yaml` (Procedure I). |
@@ -514,6 +516,10 @@ While that session is open, http://127.0.0.1:8080/ on the other computer reaches
 **"Does not match the hash published in config/models.yaml."** A downloaded or hand-placed model or model-server file is not the one the published hash describes. Palisade moved it aside with a `.rejected` suffix and installed nothing. Do not rename it back. Check the repository and file name in `models.yaml`, download again, and if it still fails, compare against the SHA256 shown on the Hugging Face file page.
 
 **"THESE PACKAGES DO NOT MATCH THE HASHES" during setup.** A Python package downloaded during setup is not the exact file recorded in `requirements.lock`. Stop and try again later or from another network; if it persists, report it (see `SECURITY.md`). Do not bypass it by installing from `requirements.txt`.
+
+**"Another Palisade process is writing the audit log" or "a model server is already listening."** A copy of Palisade is already running from the same data folder. Two copies would write the same audit chain, so the second one stops. Stop the running copy first (`Ctrl+C` in its terminal, or stop the service), then try again.
+
+**"Palisade restarted since this page was opened."** Each start issues a new session token. Reload the page.
 
 **"Rate limit reached" or "The assistant is busy."** Palisade accepts 30 messages a minute and lets a few wait while one is answered. Wait a moment and send again. The limits are under `harness:` in `settings.yaml`.
 

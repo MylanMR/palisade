@@ -16,6 +16,7 @@ Payload layout (the installed "Palisade folder"):
   llama/                    llama-server and the libraries it loads, plus bin-manifest.json
   bin/                      launchers: `palisade` (POSIX) or palisade.cmd (Windows)
   LICENSE, NOTICE, THIRD_PARTY_NOTICES.txt, README.md, SECURITY.md, CHANGELOG.md
+  docs/                     the documents the README refers to
 
 Every download is checked against a pinned SHA-256 before it is opened.
 """
@@ -128,6 +129,9 @@ def build(plat: str, out: Path, cache: Path) -> None:
         shutil.copy2(REPO / "config" / name, out / "config" / name)
     for name in DOCS:
         shutil.copy2(REPO / name, out / name)
+    # The README and SECURITY.md point into docs/, and the NIST benchmark checks that the
+    # architecture document is present, so the installed copy carries the folder too.
+    shutil.copytree(REPO / "docs", out / "docs")
 
     print("[4/6] llama.cpp model server")
     key = inputs["llama"][plat]

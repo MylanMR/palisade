@@ -46,6 +46,8 @@ Message text appears in reports only when `retain_content: full` is set in `sett
 
 The chain on its own detects an edit that leaves the stored hashes alone. It cannot detect an attacker with write access who edits a record and then recomputes every hash after it, because the rewritten chain is internally consistent. `palisade audit verify` passes on such a chain.
 
+A line that cannot be read as a record (an interrupted write after a power loss, disk damage, or an edit) is reported as a break with its file and line number. Palisade never changes or removes it: the next start continues the chain from the last whole record in a new file, and the damaged file stays as evidence.
+
 An anchor closes that gap. It records the head hash and the record count at a point in time. `check-anchor` recomputes the chain from the start and confirms it still arrives at the anchored hash at the anchored position. A rewrite of any earlier record changes that hash, so the check fails. The test suite demonstrates this case explicitly.
 
 An anchor is only useful if the machine cannot change it. Store anchors on another system, on removable media, in a ticket, or on paper. A reasonable routine is to export one at each review, and to keep the previous anchors: checking an old anchor proves history up to that point has not changed since.

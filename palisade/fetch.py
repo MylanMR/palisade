@@ -266,6 +266,21 @@ def install_binaries(host: Host, manifest: dict) -> Path:
         lock = read_lock()
         lc = lock.setdefault("llama_cpp", {})
         changed = False
+        if lc.get("tag") != tag or not lc.get("server_sha256"):
+            # The lock has no usable record of this build (manifest.lock was deleted, or it
+            # describes another release). Without one, every start reports the binary as
+            # missing and `install` could never repair it.
+            if published:
+                # The server on disk is the published one: record it in full.
+                lc.clear()
+                lc.update({"tag": tag, "asset": cfg["assets"][key].format(tag=tag),
+                           "server_sha256": digest, "files": bin_digests(target)})
+                changed = True
+            else:
+                # Nothing to check the copy on disk against. Replace it from the pinned release.
+                print(f"llama.cpp {tag} is on disk but not recorded in manifest.lock; installing it again")
+                shutil.rmtree(target, ignore_errors=True)
+                return install_binaries(host, manifest)
         if lc.get("platform") != key or lc.get("verified_against_published") != bool(published):
             lc.update({"platform": key, "verified_against_published": bool(published)})
             changed = True
@@ -288,7 +303,8 @@ def install_binaries(host: Host, manifest: dict) -> Path:
         print(f"fetching {url}")
         arc = stage / name
         _download(url, arc)
-        pub_arc = _published_archive_hash(cfg, key) if i == 0 else None
+        pub_arc = (_published_archive_hash(cfg, key) if i == 0 else
+                   str((cfg.get("extra_archive_sha256") or {}).get(name, "") or "").strip().lower() or None)
         if pub_arc:
             got = sha256_file(arc)
             if got != pub_arc:

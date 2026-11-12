@@ -18,6 +18,7 @@ skip the guardian and the audit log.
 """
 from __future__ import annotations
 
+import atexit
 import os
 import secrets
 import socket
@@ -30,7 +31,7 @@ from typing import Any, Optional
 
 import httpx
 
-from . import LOGS_DIR, STATE_DIR, POSIX, read_lock, secure_mkdir, server_dir
+from . import LOGS_DIR, STATE_DIR, POSIX, FILE_MODE, read_lock, secure_mkdir, server_dir
 from .hardware import Host, threads, gpu_layers
 
 # Environment variables a model server may inherit. Everything else is dropped.
@@ -123,11 +124,37 @@ def _port_free(port: int) -> bool:
         s.close()
 
 
+def _socket_live(path: Path) -> bool:
+    """True when something accepts connections on this Unix socket."""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(0.5)
+    try:
+        s.connect(str(path))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+LOG_KEEP_BYTES = 10 * 1024 * 1024
+
+
+def _rotate(log: Path) -> None:
+    """Model-server logs are appended on every start. Keep one previous file once a log
+    passes 10 MB, so the logs folder cannot grow without limit."""
+    try:
+        if log.stat().st_size > LOG_KEEP_BYTES:
+            os.replace(log, log.with_name(log.name + ".1"))
+    except OSError:
+        pass
+
+
 class LlamaProcess:
     def __init__(self, name: str, binary: Path, model: Path, port: int, host: Host,
                  settings: dict, ctx: int, use_socket: Optional[bool] = None):
         rt = settings["runtime"]
-        self.name, self.port, self.model = name, port, model
+        self.name, self.port, self.model, self.ctx = name, port, model, int(ctx)
         self.api_key = secrets.token_urlsafe(32)
         self.use_socket = POSIX if use_socket is None else use_socket
         if self.use_socket:
@@ -144,6 +171,10 @@ class LlamaProcess:
             "--threads", str(threads(host, rt["threads"])),
             "--n-gpu-layers", str(gpu_layers(host, rt["gpu_layers"])),
             "--parallel", "1",
+            # llama-server otherwise keeps up to 8 GiB of saved prompt states in host memory.
+            # With one slot the live context is still reused turn to turn, and guardian
+            # prompts share almost nothing, so the saved states only cost memory.
+            "--cache-ram", "0",
             *LOCKDOWN_FLAGS,
         ]
         self.proc: subprocess.Popen | None = None
@@ -153,6 +184,9 @@ class LlamaProcess:
 
     def start(self) -> None:
         if self.sock is not None:
+            if _socket_live(self.sock):
+                raise RuntimeError(f"a {self.name} model server is already listening on {self.sock}: another "
+                                   "copy of Palisade is running from this data folder. Stop it first.")
             try:
                 self.sock.unlink()          # stale socket from an unclean stop
             except FileNotFoundError:
@@ -171,10 +205,16 @@ class LlamaProcess:
         if sys.platform == "win32":
             # no console window when Palisade itself runs without one (desktop launcher, service)
             creationflags = subprocess.CREATE_NEW_PROCESS_GROUP | 0x08000000  # CREATE_NO_WINDOW
-        self.proc = subprocess.Popen(
-            self.cmd, stdout=open(self.log, "ab"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-            env=env, creationflags=creationflags,
-        )
+        _rotate(self.log)
+        fd = os.open(self.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, FILE_MODE)
+        try:
+            self.proc = subprocess.Popen(
+                self.cmd, stdout=fd, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                env=env, creationflags=creationflags,
+            )
+        finally:
+            os.close(fd)                    # the child holds its own copy
+        atexit.register(self.stop)          # never leave a model server behind, however we exit
 
     def _verify_identity(self, client: httpx.Client) -> None:
         """The server answering must be ours: it refuses a request without the key and
@@ -211,7 +251,9 @@ class LlamaProcess:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
-        if self.sock is not None:
+        if self.sock is not None and self.proc is not None:
+            # Only a socket this object's own server created. A copy that was refused at
+            # start must never remove the running copy's socket.
             try:
                 self.sock.unlink()
             except OSError:

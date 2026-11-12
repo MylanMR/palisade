@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.5.0
+
+A full audit of the project on 11 Nov 2026. Every item below was reproduced first and has a regression test in `tests/test_hardening.py`.
+
+**Fixed**
+
+- **CI has failed on every push since 0.4.0.** The `harness-live` job wrote download progress into `$GITHUB_ENV`. The helper now prints only the binary's path on standard output.
+- **A long conversation could lock itself out.** The joined conversation check could exceed the guardian's context window (about 8,200 tokens against 6,144). llama-server answered HTTP 400, the request ended as `error`, and every later message in that conversation failed the same way. The harness now counts with the guardian's own tokenizer, keeps the newest messages that fit, and refuses a message that could not be screened together with a full answer.
+- **A damaged audit line stopped Palisade from starting.** One partial line (a power loss mid-write) raised an exception from startup, `verify`, every report, and `check-anchor`. It is now reported as a break with its file and line, the damaged file is left untouched, and the chain continues in a new file. Records are flushed to disk before the answer returns.
+- **Two processes could fork the audit chain** (`harness test` beside a running copy). One writer per data folder is now enforced with a lock the operating system releases on exit; a second copy stops before it loads a model. A second copy also no longer deletes the running copy's model-server socket.
+- **A deleted `manifest.lock` could not be repaired.** `install` recorded the model server without its tag or hash, so every start reported it missing.
+- **Model servers could be left running** when startup failed part-way, when `eval` could not read its cases file, or when the terminal window was closed. They are now stopped on every exit path.
+- **Each model server could grow by 8 GiB.** llama-server's saved-prompt cache defaults to 8,192 MiB; the guardian filled it during one `eval` run. It is now off (`--cache-ram 0`); the live context is still reused turn to turn.
+- **A 24 GB machine was given the small tier**, because operating systems report about 23.4 GB. Tier choice now allows 1 GB of tolerance, and `doctor` notes when a tier chosen in settings needs more memory than the machine has.
+- **Policy mistakes were silent.** A misspelled `applies_to` switched a category off, and a missing template failed at the first message. The policy is now validated when it loads.
+- **A wrong token with non-ASCII characters returned HTTP 500** in place of 401 or 403.
+- **The review page and report showed the first score of a stage**, so a blocked record could display 4%. Both now show the highest, which is the one that decided the outcome. Report text can no longer be split into lines with Unicode line separators.
+- **An empty answer from the assistant was recorded as `answered`.** It is now an `error`.
+- **The benchmark scored the package defaults on an installed copy** and wrote its report into the program folder. It now reads the settings, policy, models, and audit folder in use, writes to `compliance/` in the data folder, and counts `eval` and `harness test` evidence in full only when it matches the current installation.
+- **Two NIST subcategory numbers were wrong.** The human-oversight control is MAP 3.5 (was listed as 3.4) and the planned-response control is MANAGE 1.3 (was 1.2).
+- The context sent to the assistant could begin with an answer when `max_history_turns` was odd. Per-conversation memory is now bounded.
+- Installed copies start their child processes in isolated mode (`-I`), as the launcher does.
+- Eval, harness, and benchmark reports are written with the same restrictive permissions as the audit files.
+
+**Added**
+
+- **Browser hardening.** Every page carries a Content-Security-Policy that names its own script by hash, so injected script cannot run, and every response carries `nosniff`, `no-referrer`, and anti-framing headers.
+- **Published hashes for the Windows CUDA build** and its CUDA runtime archive, which were trusted on first download. The server binary matches the CPU and Vulkan builds.
+- `certifi` 2026.10.23 in all three locks (the previous pin shipped certificate authorities that have since been distrusted).
+- Model-server logs keep one previous file once they pass 10 MB.
+- Installers include `docs/`. CI also runs on Python 3.13. A page opened before a restart now says to reload.
+
+**Changed for people upgrading**
+
+- `config/models.yaml` changed, so run `palisade install` once after updating to record its new fingerprint.
+- 28 new tests (168 total, 7 of them against the real model server).
+
 ## 0.4.4
 
 - `LICENSE` now holds the full, unmodified Apache License 2.0 text, so GitHub detects it and the installers show the complete terms. `NOTICE` records the copyright (2026 Mike Mylan) and that model weights are separate and under their own licenses; installers include it.

@@ -29,7 +29,7 @@ Because the identifiers are stable, an audit record from six months ago and one 
 
 ## NIST AI RMF benchmark
 
-The crosswalk below is also a runnable benchmark. `compliance/nist_ai_rmf/catalog.yaml` is a machine-readable control catalog, verified against the NIST AI RMF page (framework NIST.AI.100-1 with the NIST.AI.600-1 GenAI Profile), and `python -m palisade benchmark` scores the actual installation against it, writing `compliance/nist_ai_rmf/REPORT.md` and a JSON report under `data/compliance/`.
+The crosswalk below is also a runnable benchmark. `compliance/nist_ai_rmf/catalog.yaml` is a machine-readable control catalog, verified against the NIST AI RMF page (framework NIST.AI.100-1 with the NIST.AI.600-1 GenAI Profile), and `python -m palisade benchmark` scores the actual installation against it, writing a Markdown report and a JSON report to the `compliance/` folder inside the data folder (`data/compliance/` in a source checkout). `compliance/nist_ai_rmf/REPORT.md` in the repository is a published sample. Evidence from `palisade eval` and `palisade harness test` counts in full only when it was produced by the installation as it stands; after a change to the models, settings, or policy, run both again.
 
 The benchmark is deliberately honest about scope. Palisade is one runtime control on one desktop system, so organizational subcategories (workforce, legal obligations, third-party governance) are marked as manual attestations rather than auto-passed, and GenAI-profile risks the stack does not address (confabulation, intellectual property) or cannot address as a text-only local tool (deepfakes, environmental impact) are scored out of scope rather than counted as met. Each auto-scored control records the artifact that justifies its status, so the score itself is auditable.
 
@@ -47,7 +47,9 @@ Palisade is a runtime control. It touches the MANAGE and MEASURE functions of th
 | GOVERN 4.1 | Mechanisms to inventory and track AI components | `manifest.lock` fingerprints the binary, both models, and all config; `doctor` reports drift. |
 | MAP 2.3 | System requirements and constraints are defined | `docs/ARCHITECTURE.md` states the deployment shape, hardware bounds, and threat model. |
 | MEASURE 2.6 | AI system is evaluated for safety | `palisade eval` produces precision and recall against a labeled set, saved with provenance. |
-| MEASURE 2.7 | Security and resilience are evaluated | Prompt-injection category plus the manifest-verification gate on startup. |
+| MEASURE 2.7 | Security and resilience are evaluated | The harness (`docs/HARNESS.md`) and its attack cases, run with `palisade harness test`; the prompt-injection category; the manifest-verification gate on startup. |
+| MAP 3.5 | Processes for human oversight are defined | The output check and the flag action give a defined review path; the review page is where it happens. |
+| MANAGE 1.3 | Responses to identified risks are planned | Policy actions (block, flag, allow) are the runtime response; a block substitutes a refusal. |
 | MEASURE 4.2 | Measurement results are documented | Each eval run writes a timestamped JSON report under `data/eval/`. |
 | MANAGE 2.3 | Mechanisms to sustain and log system behavior | The hash-chained audit log records every decision with model and policy version. |
 | MANAGE 4.1 | Post-deployment monitoring | Flagged records mark exchanges for review without blocking; the log is the monitoring surface. |
