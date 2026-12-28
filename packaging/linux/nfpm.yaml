@@ -16,10 +16,12 @@ vendor: Palisade
 homepage: https://github.com/MylanMR/palisade
 license: Apache-2.0
 
-# The bundled llama.cpp server needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9).
+# The bundled llama.cpp server needs glibc 2.34 and the GCC 12 C++ runtime (GLIBCXX_3.4.30):
+# Ubuntu 22.04, Debian 12, Fedora 36, RHEL 10 or later. RHEL 9 ships GCC 11's runtime, so the
+# package manager refuses the install there instead of the server failing on first start.
 depends:
   - libc6 (>= 2.34)
-  - libstdc++6
+  - libstdc++6 (>= 12)
   - libgcc-s1
   - libgomp1
 recommends:
@@ -28,7 +30,7 @@ overrides:
   rpm:
     depends:
       - glibc >= 2.34
-      - libstdc++
+      - libstdc++ >= 12
       - libgcc
       - libgomp
     recommends:

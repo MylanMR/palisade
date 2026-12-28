@@ -12,7 +12,7 @@
     <options customize="always" require-scripts="true" rootVolumeOnly="true" hostArchitectures="@ARCH@"/>
     <domains enable_localSystem="true" enable_currentUserHome="false" enable_anywhere="false"/>
     <volume-check>
-        <allowed-os-versions><os-version min="13.0"/></allowed-os-versions>
+        <allowed-os-versions><os-version min="13.3"/></allowed-os-versions>
     </volume-check>
     <choices-outline>
         <line choice="core"/>

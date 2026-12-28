@@ -39,7 +39,7 @@ Apple Silicon Macs qualify at 16 GB because the GPU shares the computer's memory
 
 Apple Silicon Macs use the built-in GPU automatically. Windows and Linux machines with an NVIDIA, AMD, or Intel graphics card use it automatically through Vulkan. Machines without one run on the processor, which works but answers slowly (often 20 seconds or more). Operating systems report slightly less memory than is installed, so Palisade treats a machine within 1 GB of a threshold as meeting it.
 
-**Operating system.** macOS 13 or newer on Apple Silicon; Windows 10 or 11 (64-bit); or Linux with glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 36, RHEL 9, or later).
+**Operating system.** macOS 13.3 or newer on Apple Silicon; Windows 10 or 11 (64-bit); or Linux with glibc 2.34 and the GCC 12 C++ runtime or newer (Ubuntu 22.04, Debian 12, Fedora 36, RHEL 10, or later). RHEL 9 and its rebuilds ship an older C++ runtime than the model server needs.
 
 **Two ways to run Palisade.** The installer asks which one you want, and you can switch later.
 
@@ -63,7 +63,7 @@ The installers include everything Palisade needs: its own copy of Python, the ap
    | Mac with Apple Silicon | `Palisade-<version>-macos-arm64.dmg` |
    | Windows | `Palisade-<version>-windows-x64.exe` (or the `.msi` for managed deployment) |
    | Ubuntu, Debian | `palisade_<version>-1_amd64.deb` |
-   | Fedora, RHEL | `palisade-<version>-1.x86_64.rpm` |
+   | Fedora, RHEL 10 | `palisade-<version>-1.x86_64.rpm` |
 
 2. **Check the download** (optional, recommended). Every release includes `SHA256SUMS` and a build-provenance attestation that ties each file to the GitHub workflow run that built it:
 
@@ -82,7 +82,7 @@ The installers include everything Palisade needs: its own copy of Python, the ap
 
      ```
      sudo apt install ./palisade_<version>-1_amd64.deb      # Ubuntu, Debian
-     sudo dnf install ./palisade-<version>-1.x86_64.rpm      # Fedora, RHEL
+     sudo dnf install ./palisade-<version>-1.x86_64.rpm      # Fedora, RHEL 10
 
      sudo palisade-mode service YOUR-ADMIN-ACCOUNT           # service mode
      palisade-mode desktop                                   # or desktop mode, as yourself

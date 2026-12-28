@@ -75,8 +75,8 @@ A traditional code-signing certificate also works, but since June 2023 their pri
 3. Commit, tag, and push:
 
    ```
-   git tag -a v0.3.0 -m "Palisade 0.3.0"
-   git push origin main v0.3.0
+   git tag -a v1.1.0 -m "Palisade 1.1.0"
+   git push origin main v1.1.0
    ```
 
 4. Watch the run under **Actions > release**. Each platform job installs its installer on a clean runner, checks that the service starts under its locked-down account and that the account cannot write models or policy, then uninstalls it and checks that the audit data survived.
@@ -90,9 +90,9 @@ A traditional code-signing certificate also works, but since June 2023 their pri
 
 ```
 sha256sum -c SHA256SUMS --ignore-missing                       # any platform with coreutils
-gh attestation verify Palisade-0.3.0-macos-arm64.dmg -R MylanMR/palisade
-pkgutil --check-signature Palisade-0.3.0-macos-arm64.pkg        # macOS
-spctl --assess --type install -v Palisade-0.3.0-macos-arm64.pkg # macOS, includes notarization
-Get-AuthenticodeSignature .\Palisade-0.3.0-windows-x64.msi      # Windows PowerShell
-gpg --verify palisade_0.3.0-1_amd64.deb.asc palisade_0.3.0-1_amd64.deb   # Linux, after importing KEYS
+gh attestation verify Palisade-1.1.0-macos-arm64.dmg -R MylanMR/palisade
+pkgutil --check-signature Palisade-1.1.0-macos-arm64.pkg        # macOS
+spctl --assess --type install -v Palisade-1.1.0-macos-arm64.pkg # macOS, includes notarization
+Get-AuthenticodeSignature .\Palisade-1.1.0-windows-x64.msi      # Windows PowerShell
+gpg --verify palisade_1.1.0-1_amd64.deb.asc palisade_1.1.0-1_amd64.deb   # Linux, after importing KEYS
 ```

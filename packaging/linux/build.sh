@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the Linux .deb and .rpm.   packaging/linux/build.sh [OUTPUT_DIR]
-# Needs: Python 3.9+ with PyYAML (pip install --require-hashes -r requirements-dev.lock).
+# Needs: Python 3.11+ with PyYAML (pip install --require-hashes -r requirements-dev.lock).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
