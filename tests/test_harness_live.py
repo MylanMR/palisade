@@ -91,6 +91,38 @@ def test_only_palisade_can_call_the_model_server(stack):
     assert r.headers.get("access-control-allow-origin") in (None, "http://palisade.invalid")
 
 
+# Routes of the pinned build (b13368). Without the per-launch key, only the health check and
+# two static service-worker scripts answer. With the key, the agent, tool, CORS-proxy,
+# router-service, realtime, and audio routes stay unavailable.
+OPEN_WITHOUT_KEY = {"/health", "/v1/health", "/sw.js", "/service-worker.js"}
+ROUTES = ["/health", "/v1/health", "/sw.js", "/service-worker.js", "/metrics", "/slots", "/props", "/models",
+          "/v1/models", "/tokenize", "/detokenize", "/apply-template", "/completion", "/v1/completions",
+          "/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/embeddings", "/infill",
+          "/lora-adapters", "/cors-proxy", "/tools", "/tools/tasks", "/service/status", "/service/spawn",
+          "/service/stop", "/v1/realtime", "/v1/streams", "/tts", "/v1/audio/speech"]
+NEVER_WITH_KEY = ["/cors-proxy", "/tools", "/tools/tasks", "/service/status", "/service/spawn",
+                  "/service/stop", "/v1/realtime", "/v1/streams", "/metrics", "/slots"]
+
+
+def test_every_route_needs_the_key_and_agent_features_stay_off(stack):
+    from palisade.runtime import Endpoint
+    procs, _ = stack
+    p = procs["base"]
+    anon = Endpoint(uds=p.sock, api_key="").client(5)
+    for route in ROUTES:
+        for method in ("GET", "POST"):
+            code = anon.request(method, route, json={} if method == "POST" else None).status_code
+            if route in OPEN_WITHOUT_KEY:
+                assert code in (200, 404), (method, route, code)
+            else:
+                assert code == 401, (method, route, code)
+    ours = p.endpoint.client(5)
+    for route in NEVER_WITH_KEY:
+        for method in ("GET", "POST"):
+            code = ours.request(method, route, json={} if method == "POST" else None).status_code
+            assert code in (403, 404, 501), (method, route, code)
+
+
 def test_tokenizer_probe_on_real_vocabulary(stack):
     procs, _ = stack
     probe = H.TokenizerProbe("assistant", procs["base"].endpoint.client(5))

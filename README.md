@@ -102,7 +102,7 @@ Palisade then starts automatically: at boot in service mode, at sign-in in deskt
 
 ### Option B: Run from source (developers)
 
-All commands go in a terminal: **Terminal** on macOS, your terminal app on Linux, or **PowerShell** on Windows. You need Python 3.9 or newer and Git.
+All commands go in a terminal: **Terminal** on macOS, your terminal app on Linux, or **PowerShell** on Windows. You need Git. Python 3.11 or newer is used if you have it; if not, the setup script downloads the same pinned, hash-checked Python the installers use.
 
 1. **Get the code:**
 
@@ -113,7 +113,7 @@ All commands go in a terminal: **Terminal** on macOS, your terminal app on Linux
 
    Every command below assumes you are in that folder. `ls` should list `README.md`, `config`, `palisade`, and `scripts`.
 
-2. **Check Python:** `python3 --version` (on Windows, `py --version`) should print `Python 3.9` or higher. The version Apple includes with its Command Line Tools (3.9) works, but Python 3.9 no longer receives security updates, so a newer Python from python.org or Homebrew is the better long-term choice.
+2. **Check Python (optional):** `python3 --version` (on Windows, `py --version`). Palisade 1.1 needs Python 3.11 or newer, because 3.10 and older no longer receive security fixes. If yours is older, such as the 3.9 that Apple includes with its Command Line Tools, nothing needs installing: step 4 downloads Python 3.14 into the folder `.runtime`, checks it against the hash in `packaging/inputs.yaml`, and uses it only for Palisade. An existing `.venv` made by an older Python is moved aside to `.venv.old-<date>`, untouched.
 
 3. **Choose a policy.** The policy decides what gets blocked, what gets flagged for review, and what is allowed. `config/policy.yaml` is the file Palisade enforces, and it starts as a copy of `config/policy.example-standard.yaml`, a broad, ready-to-use policy. `config/policy.example-blank.yaml` is a minimal skeleton for writing your own. To keep your real policy out of Git, put it in `config/policy.local.yaml`; Palisade uses that file in preference to `policy.yaml`, and Git ignores it. For your first run, leave it alone.
 
@@ -517,6 +517,8 @@ While that session is open, http://127.0.0.1:8080/ on the other computer reaches
 
 **"THESE PACKAGES DO NOT MATCH THE HASHES" during setup.** A Python package downloaded during setup is not the exact file recorded in `requirements.lock`. Stop and try again later or from another network; if it persists, report it (see `SECURITY.md`). Do not bypass it by installing from `requirements.txt`.
 
+**"Palisade needs Python 3.11 or newer."** The virtual environment was made by an older Python. Run `bash scripts/bootstrap.sh --setup-only` (on Windows, `scripts\bootstrap.ps1 -SetupOnly`) once; it sets up a new environment and keeps the old one aside.
+
 **"Another Palisade process is writing the audit log" or "a model server is already listening."** A copy of Palisade is already running from the same data folder. Two copies would write the same audit chain, so the second one stops. Stop the running copy first (`Ctrl+C` in its terminal, or stop the service), then try again.
 
 **"Palisade restarted since this page was opened."** Each start issues a new session token. Reload the page.
@@ -551,6 +553,7 @@ A fresh install or clone is locked down before anyone changes a setting:
 - A fixed-rule harness wraps every model call: hidden characters and chat-template tokens are removed and checked against each model's own tokenizer, history is held by Palisade, the system prompt carries a canary, and any failed check stops the request. The model servers accept requests only from Palisade (a private socket and a per-launch key), and on Linux the service has no network access beyond the machine itself.
 - Python packages install at exact versions and are checked against recorded hashes; models and the model server are checked against published hashes where they exist, and against their recorded fingerprints on every start.
 - Audit files are readable only by their owner and the audit group.
+- The web framework's telemetry hooks (OpenTelemetry, in FastAPI 0.16x and later) are switched off in code, so environment variables cannot send request data, including prompts, to a collector. The API schema page is not served.
 - Released installers are signed (Apple Developer ID with notarization, Authenticode on Windows, OpenPGP on Linux), built only by the repository's release workflow, and published with checksums and build-provenance attestations. Every executable and library inside them is signed too, and Palisade's startup check covers the signed files.
 - The installers bundle their own Python and model server, pinned by hash in `packaging/inputs.yaml`, so nothing on the computer's own `PATH` is used and nothing is downloaded at run time except the models, which are checked against published hashes.
 

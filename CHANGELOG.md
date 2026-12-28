@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.1.0
+
+Brings every pinned dependency, tool, and build up to date as of 27 Dec 2026. It includes 0.4.4 and 0.5.0, which were never published to GitHub. Models and policy are unchanged, so earlier eval and harness results still describe the same models.
+
+**Python**
+
+- **Python 3.11 or newer is required.** Python 3.9 and 3.10 no longer receive security fixes, and current FastAPI and Starlette need 3.11. Palisade now says so plainly at startup in place of failing on an import. CI tests 3.11, 3.12, 3.13, 3.14, and 3.15.
+- **The setup scripts supply Python when the computer lacks it.** `scripts/bootstrap.sh` and `scripts/bootstrap.ps1` use an installed Python 3.11 or newer if there is one. Otherwise they download the runtime the installers bundle, check it against the hash in `packaging/inputs.yaml`, and keep it in `.runtime/`. A virtual environment made by an older Python is moved to `.venv.old-<date>`, untouched. `--setup-only` (`-SetupOnly` on Windows) prepares the environment without starting Palisade.
+- **Every package at its newest release,** including FastAPI 0.169.1, Starlette 1.11.2, Uvicorn 0.58.0, httpx 0.29.0, Pydantic 2.14.4, and certifi 2026.11.20. `pip-audit` reports no known vulnerabilities in either lock (the 0.5.0 audit found nine, all on the Python 3.9 branch).
+- **FastAPI telemetry is switched off.** FastAPI 0.16x added OpenTelemetry hooks that environment variables can enable, and their log channel records request bodies, which in Palisade are prompts. Every hook is now off and every request excluded, whatever the environment says. A test installs a recording tracer and confirms Palisade sends it nothing. The API schema page (`/openapi.json`) is no longer served.
+- Starlette's test client moved to `httpx2`, the maintained fork, which is added to the development requirements only. Palisade itself still uses httpx.
+- Archive extraction states its tar filter explicitly. Python 3.14 changed the default, and an implicit default should never decide what gets written.
+
+**Model server**
+
+- **llama.cpp b13368, the v1.2.0 stable release** (16 Dec 2026), replacing b10830. Every archive and server hash was recorded from downloads, and the same method reproduced the b10830 hashes already published. Every flag Palisade passes is unchanged.
+- **Intel Macs stay on b13171.** Upstream stopped publishing the Intel Mac build on 10 Dec 2026. `models.yaml` can now pin one platform to a different build (`platform_tags`), and the lock records the build actually installed.
+- **The MCP proxy is turned off explicitly** (`--no-ui-mcp-proxy`), alongside the agent tools. The new build adds a peer-to-peer tunnel, an MCP proxy, built-in tools, and router-service routes; all are off by default, and their `LLAMA_ARG_*` variables were already stripped.
+- **A live test now sends every route** of the pinned build with and without the key. Without it, only the health check and two static service-worker scripts answer. With it, the tool, CORS-proxy, router-service, and realtime routes stay unavailable.
+
+**Installers and CI**
+
+- Bundled Python 3.14.11 (python-build-standalone 20261215), replacing 3.12.15. It has full bug-fix support until Oct 2027.
+- nfpm 2.49.2 and WiX 7.0.1. WinSW stays at 2.12.0, still the latest stable release.
+- `actions/setup-python` 7.1.0 and `azure/login` 3.1.1, the same commits as Dependabot PRs #1 and #2. Release builds run on Python 3.14.
+
+**For people upgrading a source checkout**
+
+- Run `bash scripts/bootstrap.sh --setup-only`, then `python -m palisade install` to record the new model server. Nothing re-downloads except the model server (about 30 MB) and, if needed, Python (about 30 MB).
+- 176 tests (168 run everywhere, 8 against the real model server).
+
+
 ## 0.5.0
 
 A full audit of the project on 11 Nov 2026. Every item below was reproduced first and has a regression test in `tests/test_hardening.py`.

@@ -168,7 +168,7 @@ def _safe_extract(archive: Path, into: Path) -> None:
         with tarfile.open(archive) as t:
             if hasattr(tarfile, "data_filter"):
                 t.extractall(into, filter="data")
-            else:   # Python builds without tarfile's "data" filter (for example 3.9.6)
+            else:   # early 3.11 builds (before 3.11.4) without tarfile's "data" filter
                 for m in t.getmembers():
                     target = (into / m.name).resolve()
                     escapes = root not in target.parents and target != root
@@ -181,7 +181,12 @@ def _safe_extract(archive: Path, into: Path) -> None:
                         escapes = True   # devices, fifos: never expected in a release archive
                     if escapes:
                         raise RuntimeError(f"archive entry escapes the extraction folder: {m.name}")
-                t.extractall(into)
+                # Every entry was vetted above. Say so explicitly: Python 3.14 changed the
+                # default filter, and an implicit default must never decide what is written.
+                if hasattr(tarfile, "fully_trusted_filter"):
+                    t.extractall(into, filter="fully_trusted")
+                else:
+                    t.extractall(into)
 
 
 def _find_server(root: Path) -> Path:
@@ -247,10 +252,16 @@ def register_packaged_binaries() -> dict:
     return lock["llama_cpp"]
 
 
+def tag_for(cfg: dict, key: str) -> str:
+    """The llama.cpp build for one platform: the pinned tag, unless models.yaml pins that
+    platform to another build (upstream stopped publishing Intel Mac builds after b13171)."""
+    return str((cfg.get("platform_tags") or {}).get(key) or cfg["tag"])
+
+
 def install_binaries(host: Host, manifest: dict) -> Path:
     cfg = manifest["llama_cpp"]
-    tag = cfg["tag"]
     key = host.asset_key
+    tag = tag_for(cfg, key)
     if key not in cfg["assets"]:
         raise RuntimeError(f"no llama.cpp asset for platform key '{key}'")
 

@@ -50,6 +50,7 @@ LOCKDOWN_FLAGS = [
     "--no-slots",
     "--offline",
     "--no-agent",
+    "--no-ui-mcp-proxy",      # off by default since b13xxx; stated so a future default cannot open it
     "--cors-origins", "http://palisade.invalid",
     "--timeout", "900",
 ]

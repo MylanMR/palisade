@@ -74,7 +74,7 @@ def _tar(path, members):
 @pytest.mark.parametrize("without_filter", [False, True])
 def test_safe_extract(tmp_path, monkeypatch, without_filter):
     from palisade.fetch import _safe_extract
-    if without_filter:   # behave like Python builds that lack tarfile's data filter (3.9.6)
+    if without_filter:   # behave like Python builds that lack tarfile's data filter (3.11.0 to 3.11.3)
         monkeypatch.delattr(tarfile, "data_filter", raising=False)
     good = _tar(tmp_path / "good.tgz", [("x/libggml.0.dylib", b"lib", None), ("x/libggml.dylib", b"", "libggml.0.dylib")])
     _safe_extract(good, tmp_path / "ok")

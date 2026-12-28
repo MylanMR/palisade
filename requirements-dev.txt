@@ -1,1 +1,3 @@
-pytest>=8.0
+pytest>=9.2
+# Starlette's test client has moved to httpx2 (the maintained fork). Palisade itself uses httpx.
+httpx2>=2.18

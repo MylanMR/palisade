@@ -94,6 +94,22 @@ def _review_log(event: str, **fields: Any) -> None:
         f.write(line + "\n")
 
 
+def _no_telemetry() -> dict[str, Any]:
+    """FastAPI 0.16x and later carry OpenTelemetry hooks that environment variables can
+    switch on, and their log channel records request bodies, which here are prompts.
+    Palisade sends nothing off the machine, so every hook is off and every request is
+    excluded, whatever the environment says. Older FastAPI has no hooks and takes no
+    argument."""
+    import inspect
+    if "telemetry" not in inspect.signature(FastAPI.__init__).parameters:
+        return {}
+    return {"telemetry": {"tracing": False, "metrics": False, "logs": False, "operation_spans": False,
+                          "auto_configure": False, "exclude": lambda scope: True}}
+
+
+NO_TELEMETRY = _no_telemetry()
+
+
 def _same(supplied: str, expected: str) -> bool:
     """Constant-time comparison that accepts any text. compare_digest on str raises for
     non-ASCII input, which would turn a wrong token into a server error."""
@@ -141,7 +157,7 @@ def build_app(settings: dict[str, Any], base: Any, guardian: Guardian,
     """`base` is the assistant model server's Endpoint (runtime.py). `record_source`
     tags every audit record this app writes, for example "harness-test"; it is set by
     the program that builds the app, never by a client."""
-    app = FastAPI(title="Palisade", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Palisade", docs_url=None, redoc_url=None, openapi_url=None, **NO_TELEMETRY)
     hcfg, hnotes = H.harness_config(settings)
     _admission(app, settings, hcfg["max_body_kb"])
     policy = Policy(load_policy())
@@ -723,7 +739,7 @@ def build_setup_app(settings: dict[str, Any], problems_fn, status_path: Path) ->
     from .setup import read_status
     from . import MODE
 
-    app = FastAPI(title="Palisade setup", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Palisade setup", docs_url=None, redoc_url=None, openapi_url=None, **NO_TELEMETRY)
     _admission(app, settings, 16)
     token = secrets.token_urlsafe(32)
     require_token = settings["server"].get("require_token", True)

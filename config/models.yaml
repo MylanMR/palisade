@@ -14,9 +14,16 @@
 # VERIFY markers: repositories not yet confirmed. Confirm one before using that model.
 
 llama_cpp:
-  # Pinned llama.cpp release build. Bump deliberately; the tag is part of the audit manifest.
-  tag: b10830
+  # Pinned llama.cpp release. Bump deliberately; the tag is part of the audit manifest.
+  # b13368 is the v1.2.0 stable release (16 Dec 2026): same commit, binaries published
+  # under the build tag.
+  tag: b13368
   base_url: https://github.com/ggml-org/llama.cpp/releases/download
+  # Platforms pinned to a different build. Upstream stopped publishing the Intel Mac
+  # build on 10 Dec 2026 (to save CI resources); b13171 is the last one. It understands
+  # every flag Palisade passes. Revisit if upstream restores the build.
+  platform_tags:
+    macos-x64: b13171
   # Asset selection by platform. Vulkan is the universal GPU path on Windows and Linux.
   # llama.cpp does not ship a Linux CUDA binary, and Vulkan runs on NVIDIA, AMD, and Intel.
   assets:
@@ -29,30 +36,31 @@ llama_cpp:
     windows-x64-cuda:       llama-{tag}-bin-win-cuda-12.4-x64.zip
   extra_assets:
     windows-x64-cuda:       cudart-llama-bin-win-cuda-12.4-x64.zip   # CUDA runtime DLLs
-  # SHA-256 of each release archive, checked before extraction. Recorded 10 Oct 2026 from
-  # downloads of the b10830 release; the macos-arm64 server hash also matches an
-  # independent install made in September 2026.
+  # SHA-256 of each release archive, checked before extraction. Recorded 27 Dec 2026 from
+  # downloads of b13368 (and b13171 for macos-x64). The same method reproduced every
+  # previously published b10830 hash.
   archive_sha256:
-    macos-arm64: 1a9359b3fe59a1345bac65323c43dfcf1c70ec0bd746afa09b29020ba0c33151
-    macos-x64: f477f9550fb3ef617838e45c49ee6a5e205713b5f878872daa435a90c74d0e5b
-    linux-x64-cpu: 6eec0a94300391555504a647599bc7a248ee9cee4e63210025e7f59820352d9e
-    linux-x64-vulkan: cce7f5469313d98f2aee7aea508e50ac640b424fd5fb29e168c9e9f461071072
-    windows-x64-cpu: 2bdf856e95d4070ccb9052322f8598b9deb08fe2b4a6870740231fb375388039
-    windows-x64-vulkan: 732aa8999056d1694af2ec3ff61f1a60e2e56b2a5310eb765185909623e0f56f
-    windows-x64-cuda: 773ec8b12e60f948807b9e3097e1fb7cb4cf16b9a0260cabb23426e81e44266f     # recorded 11 Nov 2026
+    macos-arm64: 615d610946ca893197d29d6fe4fced29db4a65aafc06c6883617902cdf8b066c
+    macos-x64: bae9cd399cb4d676a85c736edbc7c0ef4e186a5be615efd0b8d17bdaaff04b86
+    linux-x64-cpu: 20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83
+    linux-x64-vulkan: cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5
+    windows-x64-cpu: 6ddc1b22f4d41c191097cb1474e6ccc64d76f006c2b178cb04c61e64cddc103f
+    windows-x64-vulkan: 77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07
+    windows-x64-cuda: 3295675782a69300436556f588fc56c3bd09200c6c9a259aca1114c0bcd56654
   # SHA-256 of each extra archive (the CUDA runtime DLLs), checked before extraction.
+  # Unchanged since b10830: upstream publishes the same file with each release.
   extra_archive_sha256:
     cudart-llama-bin-win-cuda-12.4-x64.zip: 8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6
   # Published hashes of the extracted llama-server binary, per platform. The CPU, Vulkan,
   # and CUDA builds ship the same server; GPU support lives in separately loaded libraries.
   server_sha256:
-    macos-arm64: d707b6db4c1397a7383176fba12d339e5b33c7513669d74c8fbc2a76f6979a72
-    macos-x64: 6a8e01dc4a888709308eb30fe8aad78b238ee90c10fd48705c1e2d6113e6f1a7
-    linux-x64-cpu: a23b84ab27afb203cf37eb754b26a7feab69531e50036e0231f3e710d335df25
-    linux-x64-vulkan: a23b84ab27afb203cf37eb754b26a7feab69531e50036e0231f3e710d335df25
-    windows-x64-cpu: 0b6d3e9968f173c52cdae36e9927679a28fa3f22f45c43c357fdfe2027346f62
-    windows-x64-vulkan: 0b6d3e9968f173c52cdae36e9927679a28fa3f22f45c43c357fdfe2027346f62
-    windows-x64-cuda: 0b6d3e9968f173c52cdae36e9927679a28fa3f22f45c43c357fdfe2027346f62
+    macos-arm64: b98ac18a32c1f421253cdf26b304884469a9f40f585d1bab8579544ca3a3108f
+    macos-x64: 83e211eeb61dc75f459b0e0f1b95af286ecf7eca054471201a71f341a6fd618c
+    linux-x64-cpu: 83e9fb9dc312deff07f9fc13b8d1d1bba6c0f4831e0120f48ce020832ab2b006
+    linux-x64-vulkan: 83e9fb9dc312deff07f9fc13b8d1d1bba6c0f4831e0120f48ce020832ab2b006
+    windows-x64-cpu: 489ac235aecb3e3778bc2d42dec27d9eb06079cffbd9471a3d20dc97dd68fae2
+    windows-x64-vulkan: 489ac235aecb3e3778bc2d42dec27d9eb06079cffbd9471a3d20dc97dd68fae2
+    windows-x64-cuda: 489ac235aecb3e3778bc2d42dec27d9eb06079cffbd9471a3d20dc97dd68fae2
 
 hf_base_url: https://huggingface.co
 

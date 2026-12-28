@@ -4,12 +4,22 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-import yaml
+MIN_PYTHON = (3, 11)
+if sys.version_info < MIN_PYTHON:
+    # Python 3.10 and older no longer receive security fixes, and the pinned dependencies
+    # need 3.11. Say so plainly before an import fails somewhere less obvious.
+    raise SystemExit(
+        f"Palisade needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer; this is {sys.version.split()[0]}.\n"
+        "Run scripts/bootstrap.sh (macOS, Linux) or scripts\\bootstrap.ps1 (Windows): it finds a newer "
+        "Python, or downloads the pinned, hash-checked runtime the installers use.")
 
-__version__ = "0.5.0"
+import yaml  # noqa: E402
+
+__version__ = "1.1.0"
 
 ROOT = Path(os.environ.get("PALISADE_ROOT", Path(__file__).resolve().parent.parent))
 POSIX = os.name == "posix"

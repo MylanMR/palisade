@@ -1,5 +1,6 @@
-fastapi>=0.115
-uvicorn[standard]>=0.30
-httpx>=0.27
-pyyaml>=6.0
-psutil>=6.0
+# Minimums are the versions 1.1.0 was tested with; the locks pin exact versions and hashes.
+fastapi>=0.169
+uvicorn[standard]>=0.58
+httpx>=0.29
+pyyaml>=6.0.5
+psutil>=7.2

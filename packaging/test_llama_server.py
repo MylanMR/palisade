@@ -48,12 +48,13 @@ def main(argv=None) -> int:
 
 def _fetch(a):
     lc = yaml.safe_load((ROOT / "config" / "models.yaml").read_text(encoding="utf-8"))["llama_cpp"]
-    name = lc["assets"][a.platform].format(tag=lc["tag"])
+    tag = str((lc.get("platform_tags") or {}).get(a.platform) or lc["tag"])
+    name = lc["assets"][a.platform].format(tag=tag)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     archive = out / name
     if not archive.exists():
-        _download(f"{lc['base_url']}/{lc['tag']}/{name}", archive)
+        _download(f"{lc['base_url']}/{tag}/{name}", archive)
     got, want = sha256(archive), lc["archive_sha256"][a.platform]
     if got != want:
         archive.unlink()

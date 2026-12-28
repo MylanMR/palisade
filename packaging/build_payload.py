@@ -136,8 +136,10 @@ def build(plat: str, out: Path, cache: Path) -> None:
     print("[4/6] llama.cpp model server")
     key = inputs["llama"][plat]
     lc = models["llama_cpp"]
-    asset = lc["assets"][key].format(tag=lc["tag"])
-    arc = fetch(f"{lc['base_url']}/{lc['tag']}/{asset}", lc["archive_sha256"][key], cache)
+    from palisade.fetch import tag_for
+    tag = tag_for(lc, key)
+    asset = lc["assets"][key].format(tag=tag)
+    arc = fetch(f"{lc['base_url']}/{tag}/{asset}", lc["archive_sha256"][key], cache)
     stage = cache / f"stage-llama-{plat}"
     shutil.rmtree(stage, ignore_errors=True)
     extract(arc, stage)
@@ -151,7 +153,7 @@ def build(plat: str, out: Path, cache: Path) -> None:
         if is_runtime_file(p.name) and (p.is_file() or p.is_symlink()):
             shutil.copy2(p, llama / p.name, follow_symlinks=False)
     shutil.rmtree(stage, ignore_errors=True)
-    write_bin_manifest(out, tag=lc["tag"], platform=key)
+    write_bin_manifest(out, tag=tag, platform=key)
 
     print("[5/6] Launchers, notices, install.json")
     (out / "bin").mkdir()
@@ -163,7 +165,7 @@ def build(plat: str, out: Path, cache: Path) -> None:
         launcher.write_text(POSIX_LAUNCHER, encoding="utf-8")
         launcher.chmod(0o755)
     write_notices(out, runtime, plat)
-    info = {"version": version, "platform": plat, "bin": "llama", "llama_cpp": lc["tag"],
+    info = {"version": version, "platform": plat, "bin": "llama", "llama_cpp": tag,
             "python": inputs["python"]["version"], "commit": _commit()}
     (out / "install.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
 

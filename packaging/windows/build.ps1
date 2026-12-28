@@ -16,7 +16,7 @@
     .\build.ps1 -Stage Reattach   reattach the signed engine: dist\Palisade-<v>-windows-x64.exe
     <sign the .exe>
 
-  Needs: Python 3.9+ with PyYAML, the WiX .NET tool (pinned version in packaging\inputs.yaml),
+  Needs: Python 3.11+ with PyYAML, the WiX .NET tool (pinned version in packaging\inputs.yaml),
   and Visual Studio Build Tools (for the app-local Visual C++ runtime the model server needs).
 #>
 [CmdletBinding()]
