@@ -19,7 +19,7 @@ if sys.version_info < MIN_PYTHON:
 
 import yaml  # noqa: E402
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 ROOT = Path(os.environ.get("PALISADE_ROOT", Path(__file__).resolve().parent.parent))
 POSIX = os.name == "posix"

@@ -8,8 +8,11 @@
 #   bash scripts/bootstrap.sh                 set up, install, and start
 #   bash scripts/bootstrap.sh --setup-only    set up the Python environment and stop
 #   bash scripts/bootstrap.sh --tier large    extra arguments go to `palisade install`
-set -euo pipefail
-shopt -s inherit_errexit   # a failure inside $(...) must stop the script too
+# Written for the oldest shell it meets: macOS ships Bash 3.2, so no Bash 4 features, and
+# the script also runs under a plain POSIX sh. Errors inside $(...) are checked explicitly,
+# because `set -e` does not reach into a command substitution there.
+set -eu
+(set -o pipefail) 2>/dev/null && set -o pipefail
 cd "$(dirname "$0")/.."
 
 MIN_MAJOR=3 MIN_MINOR=11
@@ -48,8 +51,10 @@ pinned_runtime() {
   fi
   echo "downloading the pinned Python runtime ($name)" >&2
   mkdir -p "$dest"
-  curl --proto '=https' --tlsv1.2 -fL --retry 3 -o "$dest/$name.part" "$base/$name" >&2
-  got="$(sha256_of "$dest/$name.part")"
+  if ! curl --proto '=https' --tlsv1.2 -fL --retry 3 -o "$dest/$name.part" "$base/$name" >&2; then
+    rm -f "$dest/$name.part"; echo "Could not download the Python runtime." >&2; exit 1
+  fi
+  got="$(sha256_of "$dest/$name.part")" || exit 1
   if [ "$got" != "$want" ]; then
     mv "$dest/$name.part" "$dest/$name.rejected"
     echo "The Python runtime does not match the hash in packaging/inputs.yaml." >&2
@@ -59,7 +64,9 @@ pinned_runtime() {
     exit 1
   fi
   rm -rf "$dest/python"
-  tar -xzf "$dest/$name.part" -C "$dest" >&2
+  if ! tar -xzf "$dest/$name.part" -C "$dest" >&2; then
+    rm -rf "$dest/python"; echo "Could not extract the Python runtime." >&2; exit 1
+  fi
   rm -f "$dest/$name.part"
   echo "$dest/python/bin/python3"
 }
@@ -70,7 +77,7 @@ for c in "${PYTHON:-}" python3.14 python3.13 python3.12 python3.11 python3.15 py
 done
 if [ -z "$PY" ]; then
   echo "No Python $MIN_MAJOR.$MIN_MINOR or newer found on PATH (Apple's Command Line Tools ship 3.9)."
-  PY="$(pinned_runtime)"
+  PY="$(pinned_runtime)" || exit 1
   if [ ! -x "$PY" ] || ! new_enough "$PY"; then
     echo "The pinned Python runtime could not be set up." >&2; exit 1
   fi
@@ -88,7 +95,7 @@ if [ ! -d .venv ]; then
   "$PY" -m venv .venv
 fi
 # shellcheck disable=SC1091
-source .venv/bin/activate
+. .venv/bin/activate
 # Exact versions with verified hashes; pip refuses any package that does not match.
 python -m pip install --quiet --disable-pip-version-check --require-hashes -r requirements.lock
 

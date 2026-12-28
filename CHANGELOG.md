@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- **Fixed: `scripts/bootstrap.sh` stopped on its first line on macOS.** It used a Bash 4.4 option, and macOS ships Bash 3.2. The script now uses only what Bash 3.2 and a plain POSIX shell understand, and checks each download, hash, and extraction step explicitly. It was tested under `dash` with an old Python only, a tampered hash, and a failed download. A new test keeps Bash 4 features out of the script.
+
 ## 1.1.0
 
 Brings every pinned dependency, tool, and build up to date as of 27 Dec 2026. It includes 0.4.4 and 0.5.0, which were never published to GitHub. Models and policy are unchanged, so earlier eval and harness results still describe the same models.

@@ -159,6 +159,21 @@ def test_bootstrap_reads_the_same_runtime_pins_as_the_installers():
         assert _awk_field(key, "sha256") == inputs["files"][key]["sha256"]
     assert inputs["version"].startswith("3.14.")
     sh = (ROOT / "scripts" / "bootstrap.sh").read_text(encoding="utf-8")
-    assert "inherit_errexit" in sh and "--require-hashes" in sh
+    assert "--require-hashes" in sh
     ps = (ROOT / "scripts" / "bootstrap.ps1").read_text(encoding="utf-8")
     assert "Get-FileHash" in ps and "--require-hashes" in ps
+
+
+def test_bootstrap_runs_on_the_oldest_shell_it_meets():
+    """macOS ships Bash 3.2. A Bash 4 feature stopped 1.1.0's script on its first line there.
+    The script must parse and stay inside what a plain POSIX shell understands."""
+    import re
+    import shutil
+    sh = (ROOT / "scripts" / "bootstrap.sh").read_text(encoding="utf-8")
+    code = "\n".join(l for l in sh.splitlines() if not l.lstrip().startswith("#"))
+    for pattern in (r"\bshopt\b", r"(?m)^\s*source\s", r"\[\[", r"<<<", r"\bdeclare\b", r"\bmapfile\b",
+                    r"\$\{\w+(,,|\^\^)", r"\breadarray\b", r"\|&", r"&>"):
+        assert not re.search(pattern, code), pattern
+    dash = shutil.which("dash")
+    if dash:
+        assert subprocess.run([dash, "-n", str(ROOT / "scripts" / "bootstrap.sh")]).returncode == 0
